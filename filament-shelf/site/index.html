@@ -1,0 +1,1349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}
+</style>
+<title>Filament Shelf</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a workshop ledger. Summary figures up top, two views (spools as a grid of
+   spool drawings whose wound filament shrinks as it is used; orders as a dated list). */
+:root {
+  --bg: #edf1ee;
+  --surface: #fbfcfb;
+  --ink: #17201c;
+  --muted: #5b6962;
+  --line: #d3dbd6;
+  --chip: #e2e8e4;
+  --accent: #0b7a43;
+  --accent-ink: #ffffff;
+  --info: #1f5fa8;
+  --warn: #a85a05;
+  --bad: #b3261e;
+  --wound-edge: rgb(0 0 0 / .3);
+  --shadow: 0 1px 2px rgb(20 40 30 / .06);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111513; --surface: #191f1c; --ink: #e7eeea; --muted: #98a69e; --line: #2b3530;
+    --chip: #232b27; --accent: #3fc97d; --accent-ink: #06150c; --info: #7fb3ee;
+    --warn: #efa94c; --bad: #f2776e; --wound-edge: rgb(255 255 255 / .28);
+    --shadow: 0 1px 2px rgb(0 0 0 / .4); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111513; --surface: #191f1c; --ink: #e7eeea; --muted: #98a69e; --line: #2b3530;
+  --chip: #232b27; --accent: #3fc97d; --accent-ink: #06150c; --info: #7fb3ee;
+  --warn: #efa94c; --bad: #f2776e; --wound-edge: rgb(255 255 255 / .28);
+  --shadow: 0 1px 2px rgb(0 0 0 / .4); color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
+.page {
+  max-width: 1080px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px;
+}
+h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
+h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+h2 { font-size: 19px; font-weight: 600; }
+h3 { font-size: 16px; font-weight: 600; line-height: 1.25; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+
+/* Masthead */
+.masthead { display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: flex-end; justify-content: space-between; }
+.masthead .lede { color: var(--muted); margin-top: 6px; }
+.stats { display: grid; grid-template-columns: repeat(4, auto); gap: 0; margin: 0; }
+.stats div { padding: 0 20px; border-left: 1px solid var(--line); }
+.stats div:first-child { padding-left: 0; border-left: 0; }
+.stats dt { font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); white-space: nowrap; }
+.stats dd { margin: 2px 0 0; font: 600 24px/1.15 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats dd.warn { color: var(--warn); }
+
+/* Notices */
+.notice { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.notice p { min-width: 0; flex: 1 1 260px; }
+
+/* Tabs */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs a { font: 600 15px var(--display); color: var(--muted); text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 8px; align-items: center; border-radius: 6px 6px 0 0; }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabs .count { font: 500 12px var(--mono); background: var(--chip); color: var(--muted); border-radius: 999px; padding: 1px 8px; }
+
+/* Toolbar */
+.view { display: flex; flex-direction: column; gap: 16px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.toolbar .search { flex: 1 1 220px; min-width: 0; max-width: 340px; }
+.toolbar .spacer { flex: 1 1 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-btn { font: 500 13px var(--body); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.chip-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+/* Controls */
+input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 64px; }
+input[type="color"] { padding: 3px; height: 38px; cursor: pointer; }
+input[type="radio"] { width: auto; }
+.btn { font: 600 14px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.small { padding: 5px 11px; font-size: 13px; }
+.btn.quiet { background: transparent; border-color: transparent; color: var(--muted); padding-inline: 8px; }
+.btn.quiet:hover { color: var(--ink); border-color: var(--line); }
+.btn.danger { color: var(--bad); }
+.btn[disabled] { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ro .w { display: none !important; }
+
+/* Pills */
+.pill { display: inline-flex; align-items: center; font: 600 11.5px var(--body); letter-spacing: .02em; border-radius: 999px; padding: 2px 9px; white-space: nowrap; color: var(--muted); background: var(--chip); }
+.pill.open, .pill.delivered { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pill.sealed, .pill.shipped { color: var(--info); background: color-mix(in srgb, var(--info) 14%, transparent); }
+.pill.low, .pill.ordered { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.pill.cancelled { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.tag { font: 500 11.5px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+
+/* Spool grid */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.spool-top { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.spool-art { width: 68px; height: 68px; flex: none; }
+.spool-art .flange { fill: var(--chip); stroke: var(--line); }
+.spool-art .wound { stroke: var(--wound-edge); stroke-width: .8; }
+.spool-art .core { fill: var(--surface); stroke: var(--line); }
+.spool-art .hub { fill: var(--bg); stroke: var(--line); }
+.spool-art.mini { width: 26px; height: 26px; }
+.groups { display: flex; flex-direction: column; gap: 26px; }
+.group { display: flex; flex-direction: column; gap: 10px; }
+.group-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.group-head .sum { font: 400 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.qty { margin-left: auto; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font: 600 24px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qty small { font: 600 12px/1.2 var(--body); color: var(--info); }
+.spool-rows li.is-coming .spool-art { opacity: .5; }
+.spool-rows li.is-coming .amt { color: var(--info); }
+.spool-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; margin-top: auto; }
+.spool-rows li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.spool-rows li:last-child { padding-bottom: 0; }
+.spool-rows .info { flex: 1 1 110px; min-width: 0; }
+.spool-rows .amt { font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+.spool-rows .sub { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.spool-rows .btns { display: flex; gap: 2px; }
+.spool-rows li.is-empty .amt { color: var(--muted); }
+.groupby { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.groupby select { width: auto; padding: 5px 8px; font-size: 13px; }
+.photo { width: 68px; height: 68px; flex: none; border-radius: 10px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
+.items .photo { width: 44px; height: 44px; border-radius: 8px; }
+.spool-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.spool-id .color { color: var(--muted); overflow-wrap: anywhere; }
+.spool-id h3 { overflow-wrap: anywhere; }
+.amount { font: 500 17px var(--mono); font-variant-numeric: tabular-nums; }
+.amount small { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.card.is-empty .spool-id h3, .card.is-empty .amount { color: var(--muted); }
+.note { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Orders */
+.orders { display: flex; flex-direction: column; gap: 12px; }
+.order-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.order-head .left { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; min-width: 0; }
+.order-no { font: 500 15px var(--mono); overflow-wrap: anywhere; }
+.order-total { font: 600 17px var(--display); font-variant-numeric: tabular-nums; }
+.order-sub { color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.tracking { font-family: var(--mono); font-size: 13px; user-select: all; color: var(--ink); overflow-wrap: anywhere; }
+.items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.items li { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
+.items .what { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.items .price { color: var(--muted); font: 400 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--wound-edge); flex: none; }
+.dot.other { border-radius: 3px; background: var(--chip); border-color: var(--line); }
+
+/* Empty states */
+.blank { border: 1px dashed var(--line); border-radius: 12px; padding: 36px 20px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.blank h2 { color: var(--ink); }
+.blank p { max-width: 46ch; }
+
+/* Dialogs */
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 0; width: min(580px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-shadow: 0 20px 50px rgb(0 0 0 / .3); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog.narrow { width: min(420px, calc(100vw - 32px)); }
+dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+.dlg-head { padding: 16px 18px 0; }
+.dlg-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.dlg-foot { padding: 12px 18px 16px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; border-top: 1px solid var(--line); }
+.dlg-foot .left { margin-right: auto; }
+.fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; grid-column: span 3; }
+.field.s2 { grid-column: span 2; } .field.s4 { grid-column: span 4; } .field.s6 { grid-column: span 6; }
+.field.s1 { grid-column: span 1; }
+.field > span, legend { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.hint { font-size: 12.5px; color: var(--muted); }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.radio { display: flex; gap: 8px; align-items: center; }
+.item-row { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.item-row .row-head { display: flex; justify-content: space-between; align-items: center; }
+.item-rows { display: flex; flex-direction: column; gap: 10px; }
+.preview { font: 500 14px var(--mono); padding: 8px 10px; background: var(--chip); border-radius: 8px; }
+
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-weight: 500; font-size: 14px; max-width: calc(100vw - 32px); opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 50; text-align: center; }
+#toast.show { opacity: 1; }
+#toast.err { background: var(--bad); color: #fff; }
+
+@media (max-width: 720px) {
+  h1 { font-size: 26px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 0; width: 100%; }
+  .stats div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .stats dd { font-size: 21px; }
+  .toolbar .search { max-width: none; flex-basis: 100%; }
+  .toolbar .spacer { display: none; }
+  input, select, textarea, .groupby select { font-size: 16px; }
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field, .field.s2, .field.s1 { grid-column: span 1; }
+  .field.s4, .field.s6 { grid-column: span 2; }
+}
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+</style>
+
+</head>
+<body>
+<script>
+/* Storage adapter for the open web. Gives the page the same window.claude.use("db")
+   it has inside Claude, backed by the filament_* functions in Supabase. */
+(function () {
+  "use strict";
+  var API = "https://xkzuoogmcfrxicmoybzp.supabase.co/rest/v1/rpc/";
+  var KEY = "sb_publishable_jvgjfZky19YKaFVrH29OWw_6srBfiP1"; // public by design; the passcode is the lock
+  var TOKEN_KEY = "filament-shelf-token";
+  var token = null;
+  try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
+  var cache = { spools: null, orders: null };
+  var subs = { spools: [], orders: [] };
+  var unlocked = false, lastSync = 0, resolveDb;
+  var dbReady = new Promise(function (r) { resolveDb = r; });
+
+  function fail(code) { var e = new Error(code); e.code = code; return e; }
+  function forget() { token = null; try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing kept */ } }
+  async function rpc(name, args) {
+    var res, out;
+    try {
+      res = await fetch(API + name, { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    } catch (e) { throw fail("unavailable"); }
+    if (!res.ok) throw fail(res.status >= 500 || res.status === 429 ? "unavailable" : "invalid_argument");
+    try { out = await res.json(); } catch (e) { throw fail("unavailable"); }
+    out = out || {};
+    if (out.status === "expired") { forget(); if (unlocked) location.reload(); throw fail("revoked"); }
+    return out;
+  }
+  function check(out) {
+    if (out.status === "ok") return out;
+    throw fail(out.status === "big" || out.status === "full" ? "quota_exceeded" : out.status === "bad" || out.status === "missing" ? "invalid_argument" : "unavailable");
+  }
+  function snap(name) {
+    var m = cache[name] || {};
+    var docs = Object.keys(m).sort().map(function (id) { var d = m[id]; return { id: id, exists: true, data: function () { return d; }, metadata: { fromCache: false, hasPendingWrites: false } }; });
+    return { docs: docs, size: docs.length, empty: !docs.length, docChanges: function () { return []; }, metadata: { fromCache: false, hasPendingWrites: false } };
+  }
+  function emit(name) { var s = snap(name); subs[name].slice().forEach(function (x) { x.next(s); }); }
+  async function sync() {
+    var out = check(await rpc("filament_load", { p_token: token }));
+    cache.spools = out.spools || {}; cache.orders = out.orders || {};
+    lastSync = Date.now();
+    emit("spools"); emit("orders");
+  }
+  function newId() {
+    var a = new Uint8Array(12); crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  async function save(name, id, data, merge) {
+    var out = check(await rpc("filament_save", { p_token: token, p_coll: name, p_id: id, p_data: data, p_merge: merge }));
+    if (!cache[name]) cache[name] = {};
+    cache[name][id] = out.data; emit(name);
+  }
+  async function remove(name, id) {
+    check(await rpc("filament_remove", { p_token: token, p_coll: name, p_id: id }));
+    if (cache[name]) { delete cache[name][id]; emit(name); }
+  }
+  function docRef(name, id) {
+    if (!subs[name]) throw new TypeError("Unknown collection: " + name);
+    return {
+      id: id, path: name + "/" + id,
+      get: function () { var d = cache[name] && cache[name][id]; return Promise.resolve({ id: id, exists: !!d, data: function () { return d; } }); },
+      set: function (data) { return save(name, id, data, false); },
+      update: function (data) { return save(name, id, data, true); },
+      delete: function () { return remove(name, id); }
+    };
+  }
+  var db = {
+    collection: function (name) {
+      if (!subs[name]) throw new TypeError("Unknown collection: " + name);
+      return {
+        path: name,
+        doc: function (id) { return docRef(name, id || newId()); },
+        add: async function (data) { var id = newId(); await save(name, id, data, false); return docRef(name, id); },
+        onSnapshot: function (next, error) {
+          var x = { next: next, error: error }; subs[name].push(x);
+          if (cache[name]) setTimeout(function () { if (subs[name].indexOf(x) !== -1) next(snap(name)); }, 0);
+          return function () { var i = subs[name].indexOf(x); if (i !== -1) subs[name].splice(i, 1); };
+        }
+      };
+    },
+    doc: function (path) {
+      var p = String(path).split("/");
+      if (p.length !== 2) throw new TypeError("A document path has two parts: " + path);
+      return docRef(p[0], p[1]);
+    }
+  };
+  function open() { unlocked = true; resolveDb(db); }
+
+  window.filamentSite = {
+    resume: async function () {
+      if (!token) return "locked";
+      try { await sync(); open(); return "ok"; }
+      catch (e) { return e.code === "revoked" ? "locked" : "offline"; }
+    },
+    unlock: async function (passcode) {
+      var out;
+      try { out = await rpc("filament_unlock", { p_passcode: passcode }); } catch (e) { return "offline"; }
+      if (out.status !== "ok" || !out.token) return out.status || "offline";
+      token = out.token;
+      try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* stays unlocked until the tab closes */ }
+      try { await sync(); } catch (e) { return "offline"; }
+      open(); return "ok";
+    },
+    lock: async function () {
+      var t = token; forget();
+      try { await rpc("filament_lock", { p_token: t }); } catch (e) { /* locked on this device either way */ }
+      location.reload();
+    },
+    setPasscode: async function (next) {
+      try { return (await rpc("filament_set_passcode", { p_token: token, p_new: next })).status || "offline"; }
+      catch (e) { return "offline"; }
+    }
+  };
+  window.claude = {
+    use: function (name) {
+      if (name === "db") return dbReady;
+      if (name === "user") return Promise.resolve({ can: function () { return Promise.resolve(true); } });
+      return Promise.resolve(null);
+    }
+  };
+  // Pick up changes made on another device when this tab comes back into view.
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && unlocked && Date.now() - lastSync > 20000) sync().catch(function () { /* keep what is shown */ });
+  });
+})();
+</script>
+<div class="page" id="page">
+  <header class="masthead">
+    <div>
+      <h1>Filament Shelf</h1>
+      <p class="lede">Every spool you own and every order on its way.</p>
+    </div>
+    <dl class="stats">
+      <div><dt>Spools on hand</dt><dd id="st-hand">–</dd></div>
+      <div><dt>Filament left</dt><dd id="st-left">–</dd></div>
+      <div><dt>Running low</dt><dd id="st-low">–</dd></div>
+      <div><dt>Orders on the way</dt><dd id="st-way">–</dd></div>
+    </dl>
+  </header>
+
+  <div class="notice" id="notice" hidden><p id="notice-text"></p></div>
+  <div class="notice" id="examples" hidden>
+    <p>Entries tagged <span class="tag">example</span> are samples to show how the shelf works. Clear them when you add your own.</p>
+    <button class="btn small w" id="clear-examples" type="button">Clear examples</button>
+  </div>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="#spools" id="tab-spools">Spools <span class="count" id="count-spools">0</span></a>
+    <a href="#orders" id="tab-orders">Orders <span class="count" id="count-orders">0</span></a>
+  </nav>
+
+  <section class="view" id="view-spools" aria-labelledby="tab-spools">
+    <div class="toolbar">
+      <input class="search" type="search" id="spool-search" placeholder="Search material, color or location" aria-label="Search spools">
+      <div class="chips" id="spool-filters" role="group" aria-label="Filter spools">
+        <button class="chip-btn" type="button" data-f="all" aria-pressed="true">All</button>
+        <button class="chip-btn" type="button" data-f="open" aria-pressed="false">In use</button>
+        <button class="chip-btn" type="button" data-f="sealed" aria-pressed="false">Sealed</button>
+        <button class="chip-btn" type="button" data-f="low" aria-pressed="false">Low</button>
+        <button class="chip-btn" type="button" data-f="empty" aria-pressed="false">Empty</button>
+        <button class="chip-btn" type="button" data-f="incoming" aria-pressed="false">On the way</button>
+      </div>
+      <label class="groupby"><span>Group by</span>
+        <select id="spool-group">
+          <option value="material">Material</option>
+          <option value="kind">Refill or with spool</option>
+          <option value="location">Where it lives</option>
+        </select></label>
+      <span class="spacer"></span>
+      <button class="btn primary w" type="button" id="add-spool">Add spool</button>
+    </div>
+    <div id="spool-grid"></div>
+  </section>
+
+  <section class="view" id="view-orders" aria-labelledby="tab-orders" hidden>
+    <div class="toolbar">
+      <div class="chips" id="order-filters" role="group" aria-label="Filter orders">
+        <button class="chip-btn" type="button" data-f="all" aria-pressed="true">All</button>
+        <button class="chip-btn" type="button" data-f="way" aria-pressed="false">On the way</button>
+        <button class="chip-btn" type="button" data-f="delivered" aria-pressed="false">Delivered</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn primary w" type="button" id="add-order">Add order</button>
+    </div>
+    <div id="order-list"></div>
+  </section>
+</div>
+
+<!-- Spool editor -->
+<dialog id="dlg-spool" aria-labelledby="sp-title">
+  <form id="form-spool" novalidate>
+    <div class="dlg-head"><h2 id="sp-title">Add spool</h2></div>
+    <div class="dlg-body">
+      <div class="fields">
+        <label class="field"><span>Material</span>
+          <input id="sp-material" list="materials" placeholder="PLA Basic" autocomplete="off" required></label>
+        <label class="field"><span>Brand</span>
+          <input id="sp-brand" placeholder="Bambu Lab" autocomplete="off"></label>
+        <label class="field s4"><span>Color name</span>
+          <input id="sp-color-name" placeholder="Jade White" autocomplete="off"></label>
+        <label class="field s2"><span>Color</span>
+          <input id="sp-color-hex" type="color" value="#00ae42"></label>
+        <label class="field s2"><span>Type</span>
+          <select id="sp-kind"><option value="spool">With spool</option><option value="refill">Refill</option></select></label>
+        <label class="field s2"><span>Full weight (g)</span>
+          <input id="sp-net" type="number" inputmode="numeric" min="1" step="1" value="1000"></label>
+        <label class="field s2"><span>Left now (g)</span>
+          <input id="sp-remaining" type="number" inputmode="numeric" min="0" step="1" placeholder="Full"></label>
+        <label class="field"><span>Status</span>
+          <select id="sp-state"><option value="sealed">Sealed</option><option value="open">In use</option><option value="empty">Empty</option></select></label>
+        <label class="field"><span>Where it lives</span>
+          <input id="sp-location" list="locations" placeholder="AMS slot A1" autocomplete="off"></label>
+        <label class="field"><span>Price paid</span>
+          <input id="sp-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+        <label class="field"><span>Opened on</span>
+          <input id="sp-opened" type="date"></label>
+        <label class="field s6"><span>Notes</span>
+          <textarea id="sp-notes" placeholder="Dried at 55 °C, prints best at 220 °C…"></textarea></label>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn quiet danger left" type="button" id="sp-delete">Delete spool</button>
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" id="sp-save">Save spool</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Usage logger -->
+<dialog id="dlg-use" class="narrow" aria-labelledby="us-title">
+  <form id="form-use" novalidate>
+    <div class="dlg-head"><h2 id="us-title">Log use</h2><p class="muted" id="us-sub"></p></div>
+    <div class="dlg-body">
+      <fieldset>
+        <legend>How do you want to update it?</legend>
+        <label class="radio"><input type="radio" name="us-mode" id="us-mode-used" value="used" checked> Grams a print used</label>
+        <label class="radio"><input type="radio" name="us-mode" id="us-mode-weighed" value="weighed"> Weight on a scale, spool included</label>
+      </fieldset>
+      <label class="field s6"><span id="us-grams-label">Grams used</span>
+        <input id="us-grams" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0"></label>
+      <label class="field s6" id="us-tare-wrap" hidden><span>Empty spool weight (g)</span>
+        <input id="us-tare" type="number" inputmode="numeric" min="0" step="1" value="250">
+        <span class="hint">A Bambu reusable spool weighs about 250 g. Use 0 for a bare refill.</span></label>
+      <p class="preview" id="us-preview"></p>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" id="us-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Order editor -->
+<dialog id="dlg-order" aria-labelledby="or-title">
+  <form id="form-order" novalidate>
+    <div class="dlg-head"><h2 id="or-title">Add order</h2></div>
+    <div class="dlg-body">
+      <div class="fields">
+        <label class="field"><span>Order number</span>
+          <input id="or-number" placeholder="US123456789" autocomplete="off"></label>
+        <label class="field"><span>Bought from</span>
+          <input id="or-store" placeholder="Bambu Lab store" autocomplete="off"></label>
+        <label class="field"><span>Ordered on</span>
+          <input id="or-date" type="date"></label>
+        <label class="field"><span>Status</span>
+          <select id="or-status"><option value="ordered">Ordered</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></label>
+        <label class="field s2"><span>Carrier</span>
+          <input id="or-carrier" placeholder="UPS" autocomplete="off"></label>
+        <label class="field s4"><span>Tracking number</span>
+          <input id="or-tracking" autocomplete="off"></label>
+      </div>
+      <fieldset>
+        <legend>What you ordered</legend>
+        <div class="item-rows" id="or-items"></div>
+        <div><button class="btn small" type="button" id="or-add-item">Add item</button></div>
+      </fieldset>
+      <div class="fields">
+        <label class="field"><span>Order total</span>
+          <input id="or-total" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Sum of items">
+          <span class="hint">Include shipping and tax. Leave blank to add up the items.</span></label>
+        <label class="field"><span>Notes</span>
+          <textarea id="or-notes"></textarea></label>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn quiet danger left" type="button" id="or-delete">Delete order</button>
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" id="or-save">Save order</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirmation -->
+<dialog id="dlg-confirm" class="narrow" aria-labelledby="cf-msg">
+  <form novalidate>
+    <div class="dlg-body"><p id="cf-msg"></p></div>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="cf-cancel">Cancel</button>
+      <button class="btn primary" type="button" id="cf-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<datalist id="materials">
+  <option value="PLA Basic"></option><option value="PLA Matte"></option><option value="PLA Silk+"></option>
+  <option value="PLA Translucent"></option><option value="PLA Tough+"></option><option value="PLA-CF"></option>
+  <option value="PETG HF"></option><option value="PETG Translucent"></option><option value="PETG-CF"></option>
+  <option value="ABS"></option><option value="ASA"></option><option value="PC"></option>
+  <option value="TPU 95A HF"></option><option value="TPU for AMS"></option>
+  <option value="PA6-CF"></option><option value="PAHT-CF"></option>
+  <option value="PVA"></option><option value="Support for PLA/PETG"></option>
+</datalist>
+<datalist id="locations">
+  <option value="AMS slot A1"></option><option value="AMS slot A2"></option><option value="AMS slot A3"></option><option value="AMS slot A4"></option>
+  <option value="External spool holder"></option><option value="Dry box"></option><option value="Shelf"></option><option value="Still in the box"></option>
+</datalist>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+  var LOW_G = 200;
+  var SVG = "http://www.w3.org/2000/svg";
+  var state = {
+    spools: [], orders: [], loaded: { spools: false, orders: false },
+    db: null, booted: false, readOnly: false, slow: false, failed: false,
+    view: "spools", q: "", sf: "all", of: "all", group: "material"
+  };
+
+  /* ---------- helpers ---------- */
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag), k, v, i, kid;
+    if (attrs) for (k in attrs) {
+      v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (i = 2; i < arguments.length; i++) {
+      kid = arguments[i];
+      if (kid == null || kid === false) continue;
+      if (Array.isArray(kid)) kid.forEach(function (c) { if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); });
+      else el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+  function s(tag, attrs) {
+    var el = document.createElementNS(SVG, tag);
+    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+  function num(v) { var n = typeof v === "number" ? v : parseFloat(v); return isFinite(n) ? n : 0; }
+  function str(v) { return v == null ? "" : String(v).trim(); }
+  function hex(v) { return /^#[0-9a-fA-F]{6}$/.test(v || "") ? String(v).toLowerCase() : "#9aa39d"; }
+  function grams(g) { return Math.round(num(g)).toLocaleString() + " g"; }
+  function kg(g) { g = num(g); return (g / 1000).toFixed(g >= 10000 ? 1 : 2) + " kg"; }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+  function weightLabel(g) { g = num(g); return g >= 1000 && g % 250 === 0 ? (g / 1000) + " kg" : Math.round(g) + " g"; }
+  function money(v) { return "$" + num(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function today() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function niceDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+    if (!m) return "";
+    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
+  function spoolState(sp) {
+    if (sp.state === "empty" || num(sp.remainingG) <= 0) return "empty";
+    return sp.state === "sealed" ? "sealed" : "open";
+  }
+  function isLow(sp) { return spoolState(sp) !== "empty" && num(sp.remainingG) <= LOW_G; }
+  function canWrite() { return !!state.db && !state.readOnly; }
+
+  var toastTimer;
+  function toast(msg, isErr) {
+    var t = $("#toast");
+    t.textContent = msg;
+    t.className = "show" + (isErr ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ""; }, isErr ? 5000 : 2600);
+  }
+  function errText(e) {
+    var code = e && e.code;
+    if (code === "invalid_argument" || code === "transform_error") return "That change was not saved. You may only have view access to this shelf.";
+    if (code === "quota_exceeded") return "Storage is full. Delete some entries, then try again.";
+    if (code === "resource_exhausted") return "Too many changes at once. Wait a moment and try again.";
+    if (code === "revoked" || code === "not_granted") return "Saving is unavailable in this view right now.";
+    return "Could not save. Check your connection and try again.";
+  }
+  async function save(fn, okMsg) {
+    if (!state.db) { toast("Saving is unavailable in this view.", true); return false; }
+    try { await fn(state.db); if (okMsg) toast(okMsg); return true; }
+    catch (e) { toast(errText(e), true); return false; }
+  }
+  function ask(message, label) {
+    return new Promise(function (resolve) {
+      var d = $("#dlg-confirm");
+      $("#cf-msg").textContent = message;
+      $("#cf-ok").textContent = label;
+      d.returnValue = "";
+      $("#cf-ok").onclick = function () { d.close("ok"); };
+      $("#cf-cancel").onclick = function () { d.close(""); };
+      d.onclose = function () { resolve(d.returnValue === "ok"); };
+      d.showModal();
+    });
+  }
+
+  /* ---------- product photos, keyed by material and color name ---------- */
+  var PHOTOS = {
+    "pla basic|jade white": "10100", "pla basic|black": "10101", "pla basic|silver": "10102", "pla basic|gray": "10103",
+    "pla basic|red": "10200", "pla basic|beige": "10201", "pla basic|gold": "10401", "pla basic|blue": "10601",
+    "pla matte|ash gray": "11102", "pla matte|bone white": "11103", "pla matte|scarlet red": "11200",
+    "pla matte|sakura pink": "11201", "pla matte|plum": "11204", "pla matte|lemon yellow": "11400",
+    "pla matte|desert tan": "11401", "pla matte|grass green": "11500", "pla matte|apple green": "11502",
+    "pla matte|marine blue": "11600", "pla matte|ice blue": "11601", "pla matte|sky blue": "11603",
+    "pla matte|lilac purple": "11700",
+    "pla silk+|candy red": "13205", "pla silk+|gold": "13405",
+    "pla pure|pure white": "17100", "pla pure|absolute black": "17101", "pla pure|milky pink": "17200",
+    "pla pure|apricot": "17300", "pla pure|baby blue": "17600",
+    "petg translucent|clear": "32101", "petg translucent|pink": "32200", "petg translucent|purple": "32700",
+    "petg matte|lime": "35500", "petg matte|baby blue": "35600",
+    "other|bambu reusable spool": "acc-reusable-spool", "other|multi-size hotends kit": "acc-hotends-kit",
+    "other|bambu dual-texture pei plate": "acc-pei-plate", "other|glue stick": "acc-glue-stick",
+    "other|floating damper feet": "acc-damper-feet", "other|durable self-healing cutting mat": "acc-cutting-mat"
+  };
+  function photoFor(material, color) {
+    var k = (str(material) + "|" + str(color)).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PHOTOS, k) ? "photos/" + PHOTOS[k] + ".jpg" : null;
+  }
+  function photoImg(path) {
+    var img = h("img", { "class": "photo", src: path, alt: "", loading: "lazy", width: 68, height: 68 });
+    img.addEventListener("error", function () { img.remove(); });
+    return img;
+  }
+
+  /* ---------- spool drawing: wound filament area tracks what is left ---------- */
+  function spoolArt(color, frac) {
+    var svg = s("svg", { viewBox: "0 0 64 64", "class": "spool-art", "aria-hidden": "true" });
+    var rc = 10, rf = 27;
+    svg.append(s("circle", { cx: 32, cy: 32, r: 30, "class": "flange" }));
+    if (frac > 0) {
+      var r = Math.sqrt(rc * rc + Math.min(1, frac) * (rf * rf - rc * rc));
+      svg.append(s("circle", { cx: 32, cy: 32, r: r.toFixed(2), fill: color, "class": "wound" }));
+    }
+    svg.append(s("circle", { cx: 32, cy: 32, r: rc, "class": "core" }));
+    svg.append(s("circle", { cx: 32, cy: 32, r: 3.5, "class": "hub" }));
+    return svg;
+  }
+
+  /* ---------- rendering ---------- */
+  function renderStats() {
+    var ready = state.loaded.spools && state.loaded.orders;
+    var live = state.spools.filter(function (sp) { return spoolState(sp) !== "empty"; });
+    var g = live.reduce(function (a, sp) { return a + num(sp.remainingG); }, 0);
+    var low = state.spools.filter(isLow).length;
+    var way = state.orders.filter(function (o) { return o.status === "ordered" || o.status === "shipped"; }).length;
+    $("#st-hand").textContent = ready ? live.length : "–";
+    $("#st-left").textContent = ready ? (g / 1000).toFixed(g >= 10000 ? 1 : 2) + " kg" : "–";
+    $("#st-low").textContent = ready ? low : "–";
+    $("#st-low").className = ready && low ? "warn" : "";
+    $("#st-way").textContent = ready ? way : "–";
+    $("#count-spools").textContent = state.spools.length;
+    $("#count-orders").textContent = state.orders.length;
+  }
+
+  function renderNotice() {
+    var msg = "";
+    if (state.booted && !state.db) msg = "Your shelf loads when you open this page signed in to Claude. Nothing can be saved in this view.";
+    else if (state.failed) msg = "Your saved data could not be loaded.";
+    else if (state.slow) msg = "Your saved data can't be reached yet. Still trying.";
+    else if (state.readOnly) msg = "You can look at this shelf but not change it.";
+    $("#notice").hidden = !msg;
+    $("#notice-text").textContent = msg;
+    var hasExamples = state.spools.concat(state.orders).some(function (d) { return d.example === true; });
+    $("#examples").hidden = !hasExamples;
+    document.body.classList.toggle("ro", !canWrite());
+  }
+
+  function blank(title, text, btnLabel, onClick) {
+    return h("div", { "class": "blank" },
+      h("h2", { text: title }), h("p", { text: text }),
+      btnLabel ? h("button", { "class": "btn primary w", type: "button", onclick: onClick, text: btnLabel }) : null);
+  }
+
+  function renderSpools() {
+    var root = $("#spool-grid");
+    root.textContent = "";
+    root.className = "";
+    if (!state.loaded.spools) {
+      root.append(blank(state.booted && !state.db ? "Nothing to show here" : "Loading your shelf…",
+        state.booted && !state.db ? "Spools appear once the page can reach your saved data." : "Spools will appear here in a moment."));
+      return;
+    }
+    var coming = incomingSpools();
+    if (!state.spools.length && !coming.length) {
+      root.append(blank("No spools yet", "Add the spools you have now. When an order arrives, shelve its filament from the Orders tab in one step.", "Add your first spool", function () { openSpool(null); }));
+      return;
+    }
+    var q = state.q.toLowerCase();
+    var matches = function (sp) {
+      return !q || [sp.material, sp.brand, sp.colorName, sp.location, sp.notes].join(" ").toLowerCase().indexOf(q) !== -1;
+    };
+    var list = state.spools.filter(function (sp) {
+      var st = spoolState(sp);
+      if (state.sf === "incoming") return false;
+      if (state.sf === "low" ? !isLow(sp) : (state.sf !== "all" && st !== state.sf)) return false;
+      return matches(sp);
+    });
+    var rank = { open: 0, sealed: 1, empty: 2 };
+    list.sort(function (a, b) {
+      return rank[spoolState(a)] - rank[spoolState(b)] ||
+        str(a.material).localeCompare(str(b.material)) || str(a.colorName).localeCompare(str(b.colorName));
+    });
+    if (state.sf === "all" || state.sf === "incoming") list = list.concat(coming.filter(matches));
+    if (!list.length) { root.append(blank("No spools match", "Try a different search or filter.")); return; }
+    root.className = "groups";
+    var groups = {};
+    list.forEach(function (sp) { var g = groupName(sp); (groups[g] = groups[g] || []).push(sp); });
+    Object.keys(groups).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (name) {
+      var spools = groups[name];
+      var live = spools.filter(function (sp) { return !sp.incoming && spoolState(sp) !== "empty"; });
+      var left = live.reduce(function (a, sp) { return a + num(sp.remainingG); }, 0);
+      var due = spools.reduce(function (a, sp) { return a + (sp.incoming ? sp.qty : 0); }, 0);
+      var variants = {}, order = [];
+      spools.forEach(function (sp) {
+        var k = (str(sp.material) + "|" + str(sp.colorName)).toLowerCase();
+        if (!variants[k]) { variants[k] = []; order.push(k); }
+        variants[k].push(sp);
+      });
+      order.sort(function (a, b) { return a.localeCompare(b); });
+      var grid = h("div", { "class": "grid" });
+      order.forEach(function (k) { grid.append(variantCard(variants[k])); });
+      root.append(h("section", { "class": "group" },
+        h("div", { "class": "group-head" },
+          h("h2", { text: name }),
+          h("span", { "class": "sum", text: plural(live.length, "spool") + " · " + plural(order.length, "color") + " · " + kg(left) + " left" + (due ? " · " + due + " on the way" : "") })),
+        grid));
+    });
+  }
+  /* Filament on orders that are not shelved yet, so the shelf shows what is already coming. */
+  function incomingSpools() {
+    var out = [];
+    state.orders.forEach(function (o) {
+      if (o.received === true || o.status === "cancelled") return;
+      filamentItems(o).forEach(function (it) {
+        out.push({ incoming: true, qty: Math.max(1, Math.round(num(it.qty) || 1)), material: str(it.material) || "Filament",
+          colorName: str(it.colorName), colorHex: it.colorHex, kind: it.spoolKind === "refill" ? "refill" : "spool",
+          netG: Math.max(1, num(it.netG) || 1000), orderNo: str(o.orderNo), orderStatus: o.status, example: o.example === true,
+          location: "", brand: "", notes: "" });
+      });
+    });
+    return out;
+  }
+  function groupName(sp) {
+    if (state.group === "kind") return sp.kind === "refill" ? "Refills" : "With spool";
+    if (state.group === "location") return sp.incoming ? "On the way" : (str(sp.location) || "No location set");
+    return str(sp.material) || "Filament";
+  }
+
+  /* One card per material and color. Interchangeable spools share a row. */
+  function variantCard(spools) {
+    var first = spools[0];
+    var coming = spools.filter(function (sp) { return sp.incoming; });
+    var due = coming.reduce(function (a, sp) { return a + sp.qty; }, 0);
+    spools = spools.filter(function (sp) { return !sp.incoming; });
+    var live = spools.filter(function (sp) { return spoolState(sp) !== "empty"; });
+    var left = live.reduce(function (a, sp) { return a + num(sp.remainingG); }, 0);
+    var cap = live.reduce(function (a, sp) { return a + Math.max(1, num(sp.netG) || 1000); }, 0);
+    var photo = photoFor(first.material, first.colorName);
+    var title = str(first.colorName) || str(first.material) || "Filament";
+    var sub = [str(first.colorName) ? str(first.material) : "", first.brand && str(first.brand) !== "Bambu Lab" ? str(first.brand) : ""].filter(Boolean).join(" · ");
+    var rows = [], merged = {};
+    spools.forEach(function (sp) {
+      var st = spoolState(sp);
+      if (st === "open") { rows.push([sp]); return; }
+      var k = [st, sp.kind === "refill" ? "r" : "s", str(sp.location), st === "empty" ? "" : num(sp.remainingG), st === "empty" ? "" : str(sp.notes)].join("|");
+      if (!merged[k]) { merged[k] = []; rows.push(merged[k]); }
+      merged[k].push(sp);
+    });
+    var ul = h("ul", { "class": "spool-rows" });
+    rows.forEach(function (r) { ul.append(rowFor(r)); });
+    coming.forEach(function (c) { ul.append(comingRow(c)); });
+    var isExample = spools.concat(coming).some(function (sp) { return sp.example === true; });
+    return h("article", { "class": "card" + (live.length || due ? "" : " is-empty") },
+      h("div", { "class": "spool-top" },
+        photo ? photoImg(photo) : spoolArt(hex(first.colorHex), cap ? left / cap : 0),
+        h("div", { "class": "spool-id" },
+          h("h3", { text: title }),
+          sub ? h("p", { "class": "color", text: sub }) : null,
+          h("p", { "class": "amount" }, kg(left), h("small", { text: " left" }))),
+        h("div", { "class": "qty", "aria-label": plural(live.length, "spool") + " on hand" + (due ? ", " + due + " on the way" : "") },
+          h("span", { text: "×" + live.length }),
+          due ? h("small", { text: "+" + due + " coming" }) : null)),
+      isExample ? h("div", { "class": "meta" }, h("span", { "class": "tag", text: "example" })) : null,
+      ul);
+  }
+  function comingRow(c) {
+    var art = spoolArt(hex(c.colorHex), 1);
+    art.setAttribute("class", "spool-art mini");
+    var status = { ordered: "Ordered", shipped: "Shipped", delivered: "Delivered, not shelved yet" }[c.orderStatus] || "Ordered";
+    var sub = [c.kind === "refill" ? "Refill" : "With spool", status, c.orderNo ? "order …" + c.orderNo.slice(-6) : ""].filter(Boolean).join(" · ");
+    return h("li", { "class": "is-coming" }, art,
+      h("div", { "class": "info" }, h("div", { "class": "amt", text: c.qty + " × on the way" }), h("div", { "class": "sub", text: sub })));
+  }
+  function rowFor(spools) {
+    var sp = spools[0], n = spools.length, st = spoolState(sp);
+    var net = Math.max(1, num(sp.netG) || 1000);
+    var rem = st === "empty" ? 0 : Math.max(0, num(sp.remainingG));
+    var art = spoolArt(hex(sp.colorHex), rem / net);
+    art.setAttribute("class", "spool-art mini");
+    var amt = st === "empty" ? (n > 1 ? n + " × empty" : "Empty")
+      : n > 1 ? n + " × " + grams(rem) : grams(rem) + (st === "open" ? " of " + grams(net) : "");
+    var sub = [{ open: "In use", sealed: "Sealed" }[st], sp.kind === "refill" ? "Refill" : "With spool", str(sp.location), st === "empty" ? "" : str(sp.notes)].filter(Boolean).join(" · ");
+    var name = [str(sp.material), str(sp.colorName)].filter(Boolean).join(" ");
+    var btns = h("div", { "class": "btns" });
+    if (st === "sealed") btns.append(h("button", { "class": "btn small w", type: "button", text: n > 1 ? "Open one" : "Open it", "aria-label": "Open a sealed " + name, onclick: function () { openSealed(sp); } }));
+    if (st === "open") btns.append(h("button", { "class": "btn small w", type: "button", text: "Log use", "aria-label": "Log use of " + name, onclick: function () { openUse(sp); } }));
+    btns.append(h("button", { "class": "btn small quiet w", type: "button", text: n > 1 ? "Edit one" : "Edit", "aria-label": "Edit " + name, onclick: function () { openSpool(sp); } }));
+    return h("li", { "class": st === "empty" ? "is-empty" : null },
+      art,
+      h("div", { "class": "info" }, h("div", { "class": "amt", text: amt }), sub ? h("div", { "class": "sub", text: sub }) : null),
+      isLow(sp) ? h("span", { "class": "pill low", text: "Low" }) : null,
+      btns);
+  }
+
+  function filamentItems(o) { return (Array.isArray(o.items) ? o.items : []).filter(function (it) { return it && it.kind === "filament"; }); }
+  function spoolCount(o) { return filamentItems(o).reduce(function (a, it) { return a + Math.max(1, Math.round(num(it.qty) || 1)); }, 0); }
+
+  function renderOrders() {
+    var root = $("#order-list");
+    root.textContent = "";
+    root.className = "";
+    if (!state.loaded.orders) {
+      root.append(blank(state.booted && !state.db ? "Nothing to show here" : "Loading your orders…",
+        state.booted && !state.db ? "Orders appear once the page can reach your saved data." : "Orders will appear here in a moment."));
+      return;
+    }
+    if (!state.orders.length) {
+      root.append(blank("No orders yet", "Record an order when you place it. Once it is delivered, its filament goes onto your shelf in one step.", "Add your first order", function () { openOrder(null); }));
+      return;
+    }
+    var list = state.orders.filter(function (o) {
+      if (state.of === "way") return o.status === "ordered" || o.status === "shipped";
+      if (state.of === "delivered") return o.status === "delivered";
+      return true;
+    });
+    list.sort(function (a, b) { return str(b.placedAt).localeCompare(str(a.placedAt)) || str(b.createdAt).localeCompare(str(a.createdAt)); });
+    if (!list.length) { root.append(blank("No orders match", "Try a different filter.")); return; }
+    root.className = "orders";
+    list.forEach(function (o) { root.append(orderCard(o)); });
+  }
+
+  function orderCard(o) {
+    var status = ["ordered", "shipped", "delivered", "cancelled"].indexOf(o.status) !== -1 ? o.status : "ordered";
+    var label = { ordered: "Ordered", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled" }[status];
+    var items = Array.isArray(o.items) ? o.items : [];
+    var n = spoolCount(o);
+    var sub = h("div", { "class": "order-sub" });
+    if (str(o.store)) sub.append(h("span", { text: str(o.store) }));
+    if (niceDate(o.placedAt)) sub.append(h("span", { text: niceDate(o.placedAt) }));
+    if (str(o.tracking)) {
+      sub.append(h("span", null, str(o.carrier) ? str(o.carrier) + " " : "Tracking ", h("span", { "class": "tracking", text: str(o.tracking) })));
+      sub.append(h("button", { "class": "btn small quiet", type: "button", text: "Copy", "aria-label": "Copy tracking number", onclick: function () { copyText(str(o.tracking)); } }));
+    } else if (str(o.carrier)) sub.append(h("span", { text: str(o.carrier) }));
+
+    var ul = h("ul", { "class": "items" });
+    items.forEach(function (it) {
+      if (!it) return;
+      var qty = Math.max(1, Math.round(num(it.qty) || 1));
+      var what, dot, pic;
+      if (it.kind === "filament") {
+        what = qty + " × " + [str(it.material), str(it.colorName)].filter(Boolean).join(" · ") + (num(it.netG) ? ", " + weightLabel(it.netG) : "");
+        pic = photoFor(it.material, it.colorName);
+        dot = h("span", { "class": "dot" });
+        dot.style.background = hex(it.colorHex);
+      } else {
+        what = qty + " × " + (str(it.desc) || "Item");
+        pic = photoFor("other", str(it.desc).split(",")[0]);
+        dot = h("span", { "class": "dot other" });
+      }
+      if (pic) dot = photoImg(pic);
+      ul.append(h("li", null, dot, h("span", { "class": "what", text: what }),
+        num(it.unitPrice) ? h("span", { "class": "price", text: money(it.unitPrice) + " each" }) : null));
+    });
+
+    var actions = h("div", { "class": "actions" });
+    if (status === "ordered") actions.append(h("button", { "class": "btn small w", type: "button", text: "Mark shipped", onclick: function () { setStatus(o, "shipped"); } }));
+    if (status === "shipped") actions.append(h("button", { "class": "btn small w", type: "button", text: "Mark delivered", onclick: function () { setStatus(o, "delivered"); } }));
+    if (status === "delivered" && n > 0 && o.received !== true)
+      actions.append(h("button", { "class": "btn small primary w", type: "button", text: "Shelve " + n + (n === 1 ? " spool" : " spools"), onclick: function (ev) { shelve(o, ev.currentTarget); } }));
+    actions.append(h("button", { "class": "btn small quiet w", type: "button", text: "Edit", "aria-label": "Edit order " + str(o.orderNo), onclick: function () { openOrder(o); } }));
+
+    return h("article", { "class": "card" },
+      h("div", { "class": "order-head" },
+        h("div", { "class": "left" },
+          h("span", { "class": "order-no", text: str(o.orderNo) || "Order" }),
+          h("span", { "class": "pill " + status, text: label }),
+          o.received === true && n > 0 ? h("span", { "class": "pill", text: "On the shelf" }) : null,
+          o.example === true ? h("span", { "class": "tag", text: "example" }) : null),
+        h("span", { "class": "order-total", text: money(orderTotal(o)) })),
+      sub,
+      items.length ? ul : null,
+      str(o.notes) ? h("p", { "class": "note", text: str(o.notes) }) : null,
+      actions);
+  }
+  function orderTotal(o) {
+    if (o.total != null && o.total !== "" && isFinite(num(o.total)) && num(o.total) > 0) return num(o.total);
+    return (Array.isArray(o.items) ? o.items : []).reduce(function (a, it) { return a + num(it && it.unitPrice) * Math.max(1, Math.round(num(it && it.qty) || 1)); }, 0);
+  }
+
+  function render() { renderStats(); renderNotice(); renderSpools(); renderOrders(); }
+
+  function copyText(text) {
+    var fallback = function () { toast("Select the number and copy it."); };
+    try { navigator.clipboard.writeText(text).then(function () { toast("Tracking number copied"); }, fallback); }
+    catch (e) { fallback(); }
+  }
+
+  /* ---------- spool actions ---------- */
+  var editingSpool = null;
+  function openSpool(sp) {
+    editingSpool = sp;
+    $("#sp-title").textContent = sp ? "Edit spool" : "Add spool";
+    $("#sp-material").value = sp ? str(sp.material) : "";
+    $("#sp-brand").value = sp ? str(sp.brand) : "Bambu Lab";
+    $("#sp-color-name").value = sp ? str(sp.colorName) : "";
+    $("#sp-color-hex").value = sp ? hex(sp.colorHex) : "#00ae42";
+    $("#sp-kind").value = sp && sp.kind === "refill" ? "refill" : "spool";
+    $("#sp-net").value = sp ? (num(sp.netG) || 1000) : 1000;
+    $("#sp-remaining").value = sp ? Math.round(num(sp.remainingG)) : "";
+    $("#sp-state").value = sp ? spoolState(sp) : "sealed";
+    $("#sp-location").value = sp ? str(sp.location) : "";
+    $("#sp-price").value = sp && sp.price != null && sp.price !== "" ? num(sp.price) : "";
+    $("#sp-opened").value = sp ? str(sp.openedAt) : "";
+    $("#sp-notes").value = sp ? str(sp.notes) : "";
+    $("#sp-delete").hidden = !sp;
+    $("#dlg-spool").showModal();
+  }
+  $("#form-spool").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var material = str($("#sp-material").value);
+    if (!material) { toast("Enter a material, such as PLA Basic.", true); $("#sp-material").focus(); return; }
+    var net = Math.max(1, Math.round(num($("#sp-net").value) || 1000));
+    var st = $("#sp-state").value;
+    var remRaw = str($("#sp-remaining").value);
+    var rem = remRaw === "" ? net : Math.max(0, Math.round(num(remRaw)));
+    if (st === "empty") rem = 0;
+    else if (rem <= 0) st = "empty";
+    var opened = str($("#sp-opened").value);
+    if (st !== "sealed" && !opened && (!editingSpool || spoolState(editingSpool) === "sealed")) opened = today();
+    var now = new Date().toISOString();
+    var data = {
+      material: material, brand: str($("#sp-brand").value) || "Bambu Lab",
+      colorName: str($("#sp-color-name").value), colorHex: hex($("#sp-color-hex").value),
+      kind: $("#sp-kind").value === "refill" ? "refill" : "spool",
+      netG: net, remainingG: rem, state: st, location: str($("#sp-location").value),
+      price: str($("#sp-price").value) === "" ? null : num($("#sp-price").value),
+      openedAt: opened, notes: str($("#sp-notes").value), updatedAt: now
+    };
+    var btn = $("#sp-save"); btn.disabled = true;
+    var target = editingSpool;
+    var ok = await save(function (db) {
+      if (target) return db.doc("spools/" + target.id).update(data);
+      data.createdAt = now;
+      return db.collection("spools").add(data);
+    }, target ? "Spool saved" : "Spool added");
+    btn.disabled = false;
+    if (ok) $("#dlg-spool").close();
+  });
+  $("#sp-delete").addEventListener("click", async function () {
+    var sp = editingSpool; if (!sp) return;
+    if (!(await ask("Delete " + (str(sp.material) || "this spool") + (str(sp.colorName) ? " · " + str(sp.colorName) : "") + "? This cannot be undone.", "Delete spool"))) return;
+    if (await save(function (db) { return db.doc("spools/" + sp.id).delete(); }, "Spool deleted")) $("#dlg-spool").close();
+  });
+  function openSealed(sp) {
+    save(function (db) { return db.doc("spools/" + sp.id).update({ state: "open", openedAt: str(sp.openedAt) || today(), updatedAt: new Date().toISOString() }); }, "Marked as in use");
+  }
+
+  var usingSpool = null;
+  function useResult() {
+    var sp = usingSpool; if (!sp) return null;
+    var g = num($("#us-grams").value);
+    var weighed = $("#us-mode-weighed").checked;
+    var rem = weighed ? g - num($("#us-tare").value) : num(sp.remainingG) - g;
+    return Math.max(0, Math.round(rem));
+  }
+  function refreshUse() {
+    var weighed = $("#us-mode-weighed").checked;
+    $("#us-tare-wrap").hidden = !weighed;
+    $("#us-grams-label").textContent = weighed ? "Scale reading (g)" : "Grams used";
+    var has = str($("#us-grams").value) !== "";
+    var left = useResult();
+    $("#us-preview").textContent = !has ? "Enter a weight to see what is left." : left <= 0 ? "Leaves 0 g. The spool will be marked empty." : "Leaves " + grams(left) + " on the spool.";
+  }
+  function openUse(sp) {
+    usingSpool = sp;
+    $("#us-sub").textContent = [str(sp.material), str(sp.colorName)].filter(Boolean).join(" · ") + ", " + grams(sp.remainingG) + " left";
+    $("#us-mode-used").checked = true;
+    $("#us-grams").value = "";
+    $("#us-tare").value = sp.kind === "refill" ? 0 : 250;
+    refreshUse();
+    $("#dlg-use").showModal();
+    $("#us-grams").focus();
+  }
+  ["us-mode-used", "us-mode-weighed", "us-grams", "us-tare"].forEach(function (id) {
+    $("#" + id).addEventListener("input", refreshUse);
+    $("#" + id).addEventListener("change", refreshUse);
+  });
+  $("#form-use").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var sp = usingSpool; if (!sp) return;
+    if (str($("#us-grams").value) === "") { toast("Enter a weight in grams.", true); $("#us-grams").focus(); return; }
+    var left = useResult();
+    var btn = $("#us-save"); btn.disabled = true;
+    var ok = await save(function (db) {
+      return db.doc("spools/" + sp.id).update({ remainingG: left, state: left <= 0 ? "empty" : "open", updatedAt: new Date().toISOString() });
+    }, left <= 0 ? "Spool marked empty" : grams(left) + " left");
+    btn.disabled = false;
+    if (ok) $("#dlg-use").close();
+  });
+
+  /* ---------- order actions ---------- */
+  var editingOrder = null, rowSeq = 0;
+  function itemRow(it) {
+    it = it || { kind: "filament", qty: 1, netG: 1000, colorHex: "#00ae42" };
+    var n = ++rowSeq, id = function (f) { return "it-" + n + "-" + f; };
+    var kind = h("select", { id: id("kind"), "data-f": "kind" },
+      h("option", { value: "filament", text: "Filament" }), h("option", { value: "other", text: "Something else" }));
+    kind.value = it.kind === "other" ? "other" : "filament";
+    var fil = h("div", { "class": "fields", "data-part": "filament" },
+      h("label", { "class": "field" }, h("span", { text: "Material" }), h("input", { id: id("material"), "data-f": "material", list: "materials", placeholder: "PLA Basic", autocomplete: "off", value: str(it.material) })),
+      h("label", { "class": "field s2" }, h("span", { text: "Color name" }), h("input", { id: id("colorName"), "data-f": "colorName", autocomplete: "off", value: str(it.colorName) })),
+      h("label", { "class": "field s1" }, h("span", { text: "Color" }), h("input", { id: id("colorHex"), "data-f": "colorHex", type: "color", value: hex(it.colorHex) })),
+      h("label", { "class": "field s2" }, h("span", { text: "Weight each (g)" }), h("input", { id: id("netG"), "data-f": "netG", type: "number", inputmode: "numeric", min: "1", step: "1", value: num(it.netG) || 1000 })),
+      h("label", { "class": "field s2" }, h("span", { text: "Type" }),
+        (function () { var k = h("select", { id: id("spoolKind"), "data-f": "spoolKind" }, h("option", { value: "spool", text: "With spool" }), h("option", { value: "refill", text: "Refill" })); k.value = it.spoolKind === "refill" ? "refill" : "spool"; return k; })()));
+    var other = h("div", { "class": "fields", "data-part": "other" },
+      h("label", { "class": "field s6" }, h("span", { text: "Description" }), h("input", { id: id("desc"), "data-f": "desc", placeholder: "0.4 mm hardened steel nozzle", autocomplete: "off", value: str(it.desc) })));
+    var row = h("div", { "class": "item-row" },
+      h("div", { "class": "fields" },
+        h("label", { "class": "field s2" }, h("span", { text: "Item" }), kind),
+        h("label", { "class": "field s2" }, h("span", { text: "Quantity" }), h("input", { id: id("qty"), "data-f": "qty", type: "number", inputmode: "numeric", min: "1", step: "1", value: Math.max(1, Math.round(num(it.qty) || 1)) })),
+        h("label", { "class": "field s2" }, h("span", { text: "Price each" }), h("input", { id: id("unitPrice"), "data-f": "unitPrice", type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "0.00", value: it.unitPrice != null && it.unitPrice !== "" ? num(it.unitPrice) : "" }))),
+      fil, other,
+      h("div", null, h("button", { "class": "btn small quiet danger", type: "button", text: "Remove item", onclick: function () { row.remove(); } })));
+    var sync = function () { fil.hidden = kind.value !== "filament"; other.hidden = kind.value === "filament"; };
+    kind.addEventListener("change", sync); sync();
+    return row;
+  }
+  function readItems() {
+    var out = [];
+    document.querySelectorAll("#or-items .item-row").forEach(function (row) {
+      var f = function (name) { var el = row.querySelector('[data-f="' + name + '"]'); return el ? el.value : ""; };
+      var base = { qty: Math.max(1, Math.min(99, Math.round(num(f("qty")) || 1))), unitPrice: str(f("unitPrice")) === "" ? null : num(f("unitPrice")) };
+      if (f("kind") === "filament") {
+        if (!str(f("material")) && !str(f("colorName"))) return;
+        out.push(Object.assign(base, { kind: "filament", material: str(f("material")) || "Filament", colorName: str(f("colorName")), colorHex: hex(f("colorHex")), netG: Math.max(1, Math.round(num(f("netG")) || 1000)), spoolKind: f("spoolKind") === "refill" ? "refill" : "spool" }));
+      } else {
+        if (!str(f("desc"))) return;
+        out.push(Object.assign(base, { kind: "other", desc: str(f("desc")) }));
+      }
+    });
+    return out;
+  }
+  function openOrder(o) {
+    editingOrder = o;
+    $("#or-title").textContent = o ? "Edit order" : "Add order";
+    $("#or-number").value = o ? str(o.orderNo) : "";
+    $("#or-store").value = o ? str(o.store) : "Bambu Lab store";
+    $("#or-date").value = o ? str(o.placedAt) : today();
+    $("#or-status").value = o && o.status ? o.status : "ordered";
+    $("#or-carrier").value = o ? str(o.carrier) : "";
+    $("#or-tracking").value = o ? str(o.tracking) : "";
+    $("#or-total").value = o && o.total != null && o.total !== "" && num(o.total) > 0 ? num(o.total) : "";
+    $("#or-notes").value = o ? str(o.notes) : "";
+    var box = $("#or-items"); box.textContent = "";
+    var items = o && Array.isArray(o.items) && o.items.length ? o.items : [null];
+    items.forEach(function (it) { box.append(itemRow(it)); });
+    $("#or-delete").hidden = !o;
+    $("#dlg-order").showModal();
+  }
+  $("#or-add-item").addEventListener("click", function () {
+    var row = itemRow(null); $("#or-items").append(row);
+    row.scrollIntoView({ block: "nearest" });
+  });
+  $("#form-order").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var items = readItems();
+    var orderNo = str($("#or-number").value);
+    if (!orderNo && !items.length) { toast("Enter an order number or at least one item.", true); $("#or-number").focus(); return; }
+    var now = new Date().toISOString();
+    var data = {
+      orderNo: orderNo, store: str($("#or-store").value) || "Bambu Lab store",
+      placedAt: str($("#or-date").value) || today(), status: $("#or-status").value,
+      carrier: str($("#or-carrier").value), tracking: str($("#or-tracking").value),
+      total: str($("#or-total").value) === "" ? null : num($("#or-total").value),
+      items: items, notes: str($("#or-notes").value), updatedAt: now
+    };
+    var btn = $("#or-save"); btn.disabled = true;
+    var target = editingOrder;
+    var ok = await save(function (db) {
+      if (target) return db.doc("orders/" + target.id).update(data);
+      data.createdAt = now; data.received = false;
+      return db.collection("orders").add(data);
+    }, target ? "Order saved" : "Order added");
+    btn.disabled = false;
+    if (ok) $("#dlg-order").close();
+  });
+  $("#or-delete").addEventListener("click", async function () {
+    var o = editingOrder; if (!o) return;
+    if (!(await ask("Delete order " + (str(o.orderNo) || "") + "? Spools already on your shelf stay there.", "Delete order"))) return;
+    if (await save(function (db) { return db.doc("orders/" + o.id).delete(); }, "Order deleted")) $("#dlg-order").close();
+  });
+  function setStatus(o, status) {
+    save(function (db) { return db.doc("orders/" + o.id).update({ status: status, updatedAt: new Date().toISOString() }); },
+      status === "shipped" ? "Marked as shipped" : "Marked as delivered");
+  }
+  async function shelve(o, btn) {
+    if (btn) btn.disabled = true;
+    var made = 0, now = new Date().toISOString();
+    var ok = await save(async function (db) {
+      var list = filamentItems(o);
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i], qty = Math.max(1, Math.min(99, Math.round(num(it.qty) || 1)));
+        for (var k = 0; k < qty; k++) {
+          var net = Math.max(1, Math.round(num(it.netG) || 1000));
+          var doc = { material: str(it.material) || "Filament", brand: "Bambu Lab", colorName: str(it.colorName), colorHex: hex(it.colorHex),
+            kind: it.spoolKind === "refill" ? "refill" : "spool", netG: net, remainingG: net, state: "sealed", location: "",
+            price: it.unitPrice == null ? null : num(it.unitPrice), openedAt: "", notes: "", orderId: o.id, createdAt: now, updatedAt: now };
+          if (o.example === true) doc.example = true;
+          await db.collection("spools").add(doc);
+          made++;
+        }
+      }
+      await db.doc("orders/" + o.id).update({ received: true, updatedAt: now });
+    });
+    if (btn) btn.disabled = false;
+    if (ok) toast(made + (made === 1 ? " spool" : " spools") + " added to your shelf");
+  }
+
+  /* ---------- examples ---------- */
+  $("#clear-examples").addEventListener("click", async function () {
+    if (!(await ask("Remove every example spool and order? Your own entries stay.", "Clear examples"))) return;
+    var spools = state.spools.filter(function (d) { return d.example === true; });
+    var orders = state.orders.filter(function (d) { return d.example === true; });
+    await save(async function (db) {
+      for (var i = 0; i < spools.length; i++) await db.doc("spools/" + spools[i].id).delete();
+      for (var j = 0; j < orders.length; j++) await db.doc("orders/" + orders[j].id).delete();
+    }, "Examples cleared");
+  });
+
+  /* ---------- wiring ---------- */
+  document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { b.closest("dialog").close(); }); });
+  $("#add-spool").addEventListener("click", function () { openSpool(null); });
+  $("#add-order").addEventListener("click", function () { openOrder(null); });
+  $("#spool-search").addEventListener("input", function (ev) { state.q = str(ev.target.value); renderSpools(); });
+  function chipGroup(sel, key, rerender) {
+    $(sel).addEventListener("click", function (ev) {
+      var b = ev.target.closest(".chip-btn"); if (!b) return;
+      state[key] = b.getAttribute("data-f");
+      $(sel).querySelectorAll(".chip-btn").forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
+      rerender();
+    });
+  }
+  chipGroup("#spool-filters", "sf", renderSpools);
+  try { var savedGroup = localStorage.getItem("fs-group"); if (savedGroup === "kind" || savedGroup === "location") state.group = savedGroup; } catch (e) { /* default */ }
+  $("#spool-group").value = state.group;
+  $("#spool-group").addEventListener("change", function (ev) {
+    state.group = ev.target.value;
+    try { localStorage.setItem("fs-group", state.group); } catch (e) { /* not kept */ }
+    renderSpools();
+  });
+  chipGroup("#order-filters", "of", renderOrders);
+
+  function route() {
+    state.view = location.hash === "#orders" ? "orders" : "spools";
+    $("#view-spools").hidden = state.view !== "spools";
+    $("#view-orders").hidden = state.view !== "orders";
+    if (state.view === "spools") { $("#tab-spools").setAttribute("aria-current", "page"); $("#tab-orders").removeAttribute("aria-current"); }
+    else { $("#tab-orders").setAttribute("aria-current", "page"); $("#tab-spools").removeAttribute("aria-current"); }
+  }
+  window.addEventListener("hashchange", route);
+
+  /* ---------- boot ---------- */
+  route(); render();
+  (async function () {
+    var db = null, user = null;
+    try {
+      if (window.claude && typeof window.claude.use === "function") {
+        var got = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
+        db = got[0]; user = got[1];
+      }
+    } catch (e) { db = null; }
+    state.booted = true;
+    if (!db) { render(); return; }
+    state.db = db;
+    try { if (user && (await user.can("data.write")) === false) state.readOnly = true; } catch (e) { /* keep inputs */ }
+    var fresh = { spools: false, orders: false };
+    var timer = setTimeout(function () { state.slow = true; renderNotice(); }, 10000);
+    function settled(k) { fresh[k] = true; if (fresh.spools && fresh.orders) { clearTimeout(timer); state.slow = false; } }
+    ["spools", "orders"].forEach(function (k) {
+      db.collection(k).onSnapshot(function (snap) {
+        state[k] = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+        state.loaded[k] = true;
+        if (!snap.metadata || !snap.metadata.fromCache) settled(k);
+        render();
+      }, function () {
+        state.loaded[k] = true; state.failed = true; settled(k); render();
+      });
+    });
+    render();
+  })();
+})();
+</script>
+
+<style>
+#gate { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; align-items: center; justify-content: center;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); }
+#gate .box { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
+#gate h1 { font-size: 28px; }
+#gate p { color: var(--muted); }
+#gate #gate-msg { color: var(--bad); min-height: 1.5em; }
+#gate form { display: flex; flex-direction: column; gap: 10px; }
+.site-foot { max-width: 1080px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px));
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+.site-foot .grow { flex: 1 1 auto; }
+</style>
+<div id="gate">
+  <div class="box">
+    <h1>Filament Shelf</h1>
+    <p id="gate-lede">Opening your shelf…</p>
+    <form id="gate-form" hidden novalidate>
+      <label class="field s6"><span>Passcode</span>
+        <input id="gate-pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
+      <button class="btn primary" type="submit" id="gate-go">Unlock</button>
+    </form>
+    <button class="btn" type="button" id="gate-retry" hidden>Try again</button>
+    <p id="gate-msg" role="alert"></p>
+  </div>
+</div>
+<footer class="site-foot" id="site-foot" hidden>
+  <span class="grow">Saved to your private database. This device stays unlocked for 180 days.</span>
+  <button class="btn small" type="button" id="foot-pass">Change passcode</button>
+  <button class="btn small" type="button" id="foot-lock">Lock this device</button>
+</footer>
+<dialog id="dlg-pass" class="narrow" aria-labelledby="pw-title">
+  <form id="form-pass" novalidate>
+    <div class="dlg-head"><h2 id="pw-title">Change passcode</h2><p class="muted">Your other devices will be locked and need the new passcode.</p></div>
+    <div class="dlg-body">
+      <label class="field s6"><span>New passcode (at least 8 characters)</span>
+        <input id="pw-new" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+      <label class="field s6"><span>Type it again</span>
+        <input id="pw-again" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+      <p id="pw-msg" role="alert" style="color: var(--bad); min-height: 1.5em"></p>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="pw-cancel">Cancel</button>
+      <button class="btn primary" type="submit" id="pw-save">Save passcode</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  "use strict";
+  var el = function (id) { return document.getElementById(id); };
+  var site = window.filamentSite;
+  function showForm(msg) {
+    el("gate").hidden = false;
+    el("gate-lede").textContent = "Enter your passcode to open your spools and orders.";
+    el("gate-form").hidden = false; el("gate-retry").hidden = true;
+    el("gate-msg").textContent = msg || "";
+    el("gate-pass").focus();
+  }
+  function showRetry(msg) {
+    el("gate").hidden = false;
+    el("gate-lede").textContent = "Your shelf could not be opened.";
+    el("gate-form").hidden = true; el("gate-retry").hidden = false;
+    el("gate-msg").textContent = msg;
+  }
+  function opened() { el("gate").hidden = true; el("site-foot").hidden = false; el("gate-pass").value = ""; }
+  var OFFLINE = "Can't reach your saved data. Check your connection, then try again.";
+  async function resume() {
+    el("gate-lede").textContent = "Opening your shelf…";
+    el("gate-form").hidden = true; el("gate-retry").hidden = true; el("gate-msg").textContent = "";
+    var r = await site.resume();
+    if (r === "ok") opened(); else if (r === "offline") showRetry(OFFLINE); else showForm("");
+  }
+  el("gate-retry").addEventListener("click", resume);
+  el("gate-form").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var pass = el("gate-pass").value;
+    if (!pass.trim()) { el("gate-msg").textContent = "Enter your passcode."; return; }
+    el("gate-go").disabled = true; el("gate-msg").textContent = "";
+    var r = await site.unlock(pass);
+    el("gate-go").disabled = false;
+    if (r === "ok") opened();
+    else el("gate-msg").textContent = {
+      wrong: "That passcode is not right.",
+      wait: "Too many wrong tries. Wait 15 minutes, then try again.",
+      unset: "No passcode has been set for this shelf yet.",
+      offline: OFFLINE
+    }[r] || "That did not work. Try again.";
+  });
+  el("foot-lock").addEventListener("click", function () { site.lock(); });
+  el("foot-pass").addEventListener("click", function () { el("pw-new").value = ""; el("pw-again").value = ""; el("pw-msg").textContent = ""; el("dlg-pass").showModal(); });
+  el("pw-cancel").addEventListener("click", function () { el("dlg-pass").close(); });
+  el("form-pass").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var a = el("pw-new").value.trim(), b = el("pw-again").value.trim();
+    if (a.length < 8) { el("pw-msg").textContent = "Use at least 8 characters."; return; }
+    if (a !== b) { el("pw-msg").textContent = "The two entries do not match."; return; }
+    el("pw-save").disabled = true;
+    var r = await site.setPasscode(a);
+    el("pw-save").disabled = false;
+    if (r === "ok") { el("dlg-pass").close(); }
+    else el("pw-msg").textContent = r === "offline" ? OFFLINE : "The passcode was not changed. Try again.";
+  });
+  resume();
+})();
+</script>
+</body>
+</html>
