@@ -38,5 +38,13 @@ delete from public.filament_sessions;
 
 ## Deploying
 
-Vercel project `filament-shelf` (team KT Designs) is connected to this repo
-with root directory `filament-shelf/site`.
+Vercel project `filament-shelf` (team KT Designs), root directory
+`filament-shelf/site`, no build step. It is **not** wired to auto-deploy on
+push, so pushes to this repo never trigger it. To publish a change, create a
+production deployment from the branch that holds it (Vercel MCP
+`create_deployment` with `gitSource: {type: "github", org: "KatGrrrrrl",
+repo: "declutter", ref: "<branch>"}` and `target: "production"`).
+
+The domain `3d.ktdesigns.tech` is attached to the project. DNS for
+ktdesigns.tech is at Hover: the `3d` host needs a CNAME to the value Vercel
+shows for the domain.
