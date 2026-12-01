@@ -119,7 +119,7 @@ input[type="radio"] { width: auto; }
 .tag { font: 500 11.5px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
 
 /* Spool grid */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .spool-top { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .spool-art { width: 68px; height: 68px; flex: none; }
@@ -157,8 +157,8 @@ table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .shelf td.total { font-weight: 600; }
 .shelf tbody tr:last-child td { border-bottom: 0; }
 .shelf tfoot td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
-.shelf .photo { width: 40px; height: 40px; border-radius: 8px; display: block; }
-.shelf .dot { width: 22px; height: 22px; display: block; margin: 9px; }
+.shelf .photo { width: 76px; height: 76px; border-radius: 10px; display: block; }
+.shelf .dot { width: 30px; height: 30px; display: block; margin: 23px; }
 .shelf .name { display: inline-flex; gap: 8px; align-items: center; }
 .th-btn { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
 .th-btn .arrow { font-size: 9px; opacity: .25; }
@@ -173,8 +173,8 @@ th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1
 .type-item dd { margin: 0; }
 .groupby { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .groupby select { width: auto; padding: 5px 8px; font-size: 13px; }
-.photo { width: 68px; height: 68px; flex: none; border-radius: 10px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
-.items .photo { width: 44px; height: 44px; border-radius: 8px; }
+.photo { width: 104px; height: 104px; flex: none; border-radius: 12px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
+.items .photo { width: 68px; height: 68px; border-radius: 10px; }
 .spool-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .spool-id .color { color: var(--muted); overflow-wrap: anywhere; }
 .spool-id h3 { overflow-wrap: anywhere; }
