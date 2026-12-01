@@ -97,7 +97,7 @@ p { margin: 0; }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
 textarea { resize: vertical; min-height: 64px; }
 input[type="color"] { padding: 3px; height: 38px; cursor: pointer; }
-input[type="radio"] { width: auto; }
+input[type="radio"], input[type="checkbox"] { width: auto; }
 .btn { font: 600 14px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -444,6 +444,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         <button class="chip-btn" type="button" data-f="delivered" aria-pressed="false">Delivered</button>
       </div>
       <span class="spacer"></span>
+      <button class="btn w" type="button" id="import-invoice">Add from invoice</button>
+      <input type="file" id="invoice-file" accept="application/pdf,.pdf" hidden>
       <button class="btn primary w" type="button" id="add-order">Add order</button>
     </div>
     <div id="order-list"></div>
@@ -519,6 +521,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
   <form id="form-order" novalidate>
     <div class="dlg-head"><h2 id="or-title">Add order</h2></div>
     <div class="dlg-body">
+      <p class="hint" id="or-import-note" hidden></p>
+      <label class="radio" id="or-arrived-wrap"><input type="checkbox" id="or-arrived"> It has arrived. Add its filament to my shelf when I save.</label>
       <div class="fields">
         <label class="field"><span>Order number</span>
           <input id="or-number" placeholder="US123456789" autocomplete="off"></label>
@@ -1329,9 +1333,14 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     });
     return out;
   }
-  function openOrder(o) {
+  function openOrder(o, draft) {
     editingOrder = o;
-    $("#or-title").textContent = o ? "Edit order" : "Add order";
+    $("#or-title").textContent = o ? "Edit order" : draft ? "Check the invoice" : "Add order";
+    $("#or-arrived").checked = false;
+    $("#or-arrived-wrap").hidden = !!o;
+    $("#or-import-note").hidden = !draft;
+    $("#or-import-note").textContent = draft ? str(draft.importNote) : "";
+    if (draft) o = draft;
     $("#or-number").value = o ? str(o.orderNo) : "";
     $("#or-store").value = o ? str(o.store) : "Bambu Lab store";
     $("#or-date").value = o ? str(o.placedAt) : today();
@@ -1343,7 +1352,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     var box = $("#or-items"); box.textContent = "";
     var items = o && Array.isArray(o.items) && o.items.length ? o.items : [null];
     items.forEach(function (it) { box.append(itemRow(it)); });
-    $("#or-delete").hidden = !o;
+    $("#or-delete").hidden = !editingOrder;
     $("#dlg-order").showModal();
   }
   $("#or-add-item").addEventListener("click", function () {
@@ -1365,13 +1374,18 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     };
     var btn = $("#or-save"); btn.disabled = true;
     var target = editingOrder;
-    var ok = await save(function (db) {
+    var arrived = !target && $("#or-arrived").checked;
+    if (arrived) data.status = "delivered";
+    var newId = null;
+    var ok = await save(async function (db) {
       if (target) return db.doc("orders/" + target.id).update(data);
       data.createdAt = now; data.received = false;
-      return db.collection("orders").add(data);
-    }, target ? "Order saved" : "Order added");
+      var ref = await db.collection("orders").add(data);
+      newId = ref && ref.id;
+    }, target ? "Order saved" : arrived ? null : "Order added");
     btn.disabled = false;
     if (ok) $("#dlg-order").close();
+    if (ok && arrived && newId) await shelve(Object.assign({}, data, { id: newId }), null);
   });
   $("#or-delete").addEventListener("click", async function () {
     var o = editingOrder; if (!o) return;
@@ -1404,6 +1418,174 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     if (btn) btn.disabled = false;
     if (ok) toast(made + (made === 1 ? " spool" : " spools") + " added to your shelf");
   }
+
+  /* ---------- invoice import: read a Bambu Lab invoice PDF into a draft order ---------- */
+  /* invoice-parser:start */
+  var HEX_BY_CODE = {
+    "10100": "#ffffff", "10101": "#000000", "10102": "#a6a9aa", "10103": "#8e9089", "10200": "#c12e1f", "10201": "#f7e6de",
+    "10401": "#e4bd68", "10601": "#0a2989", "11102": "#9b9ea0", "11103": "#cbc6b8", "11200": "#de4343", "11201": "#e8afcf",
+    "11204": "#950051", "11400": "#f7d959", "11401": "#e8dbb7", "11500": "#61c680", "11502": "#c2e189", "11600": "#0078bf",
+    "11601": "#a3d8e1", "11603": "#56b7e6", "11700": "#ae96d4", "13205": "#d02727", "13405": "#f4a925", "17100": "#f7f5f0",
+    "17101": "#000000", "17200": "#f5c6cb", "17300": "#f7a45a", "17600": "#b5e3f2", "32101": "#e6e9ea", "32200": "#f9c1bd",
+    "32300": "#f9a03a", "32501": "#5fd9c3", "32600": "#a9d4f5", "32700": "#d6abff", "35100": "#f4f2f0", "35101": "#111111",
+    "35102": "#6e6e72", "35500": "#c5ed48", "35501": "#a8dc5a", "35600": "#a9c8e8", "35700": "#f7b6c8", "35702": "#8f5cf0"
+  };
+  /* pages: [[{str, x, y, font}]] in PDF units, y growing upward. Returns a draft order or null. */
+  function parseInvoice(pages) {
+    var clean = function (v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim(); };
+    var money = function (v) { return parseFloat(String(v).replace(/[$,]/g, "")); };
+    var isMoney = function (v) { return /^\$[\d,]+\.\d\d$/.test(v); };
+    var lineUp = function (items) {          // group into lines by y, each sorted left to right
+      var rows = [];
+      items.slice().sort(function (a, b) { return b.y - a.y || a.x - b.x; }).forEach(function (it) {
+        var last = rows[rows.length - 1];
+        if (last && Math.abs(last.y - it.y) <= 2) last.items.push(it); else rows.push({ y: it.y, items: [it] });
+      });
+      rows.forEach(function (r) { r.items.sort(function (a, b) { return a.x - b.x; }); });
+      return rows;
+    };
+    var qtyX = null, itemsX = null, boldFont = null, allText = [];
+    pages.forEach(function (items) {
+      items.forEach(function (it) {
+        if (qtyX == null && clean(it.str) === "Qty") qtyX = it.x;
+        if (itemsX == null && clean(it.str) === "Items") { itemsX = it.x; boldFont = it.font; }
+      });
+      lineUp(items).forEach(function (r) { allText.push(r.items.map(function (i) { return i.str; }).join(" ")); });
+    });
+    if (qtyX == null || itemsX == null) return null;
+    var text = allText.join("\n");
+    var pick = function (re) { var m = re.exec(text); return m ? m[1] : ""; };
+
+    var found = [], cur = null, mode = "", gift = false, numberRows = [], total = null;
+    pages.forEach(function (items) {
+      var left = items.filter(function (it) { return it.x >= itemsX - 3 && it.x < qtyX - 5 && clean(it.str); });
+      var lines = lineUp(left);
+      lines.forEach(function (r, i) {
+        var line = clean(r.items.map(function (x) { return x.str; }).join(""));
+        var next = lines[i + 1] ? clean(lines[i + 1].items.map(function (x) { return x.str; }).join("")) : "";
+        if (!line || line === "Items") return;
+        if (line === "Gift") { gift = true; return; }
+        if (/^SKU:/i.test(line)) { if (cur) { cur.sku = clean(line.replace(/^SKU:/i, "")); mode = "sku"; } return; }
+        if (/^Variant:/i.test(line)) { if (cur) { cur.variant = clean(line.replace(/^Variant:/i, "")); mode = "variant"; } return; }
+        var isName = (boldFont && r.items[0].font === boldFont) || /^SKU:/i.test(next);
+        if (isName) {
+          if (cur && mode === "name") { cur.name += " " + line; return; }
+          if (cur) found.push(cur);
+          cur = { name: line, sku: "", variant: "", gift: gift }; gift = false; mode = "name";
+          return;
+        }
+        if (!cur) return;
+        if (mode === "sku") cur.sku += line;
+        else if (mode === "variant") cur.variant = clean(cur.variant + " " + line);
+      });
+      var right = items.filter(function (it) { return it.x >= qtyX - 5 && clean(it.str); });
+      lineUp(right).forEach(function (r) {
+        var toks = r.items.map(function (x) { return clean(x.str); });
+        var monies = toks.filter(isMoney).map(money);
+        if (/^\d+$/.test(toks[0]) && monies.length >= 2) {
+          numberRows.push({ qty: parseInt(toks[0], 10), tax: monies[monies.length - 2], sub: monies[monies.length - 1] });
+        } else if (/^Grand total$/i.test(toks[0]) && monies.length) total = monies[monies.length - 1];
+      });
+    });
+    if (cur) found.push(cur);
+    found = found.filter(function (f) { return f.sku || f.variant; });
+    if (!found.length) return null;
+
+    var title = function (v) { return clean(v).replace(/(^|[\s-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
+    var out = [];
+    found.forEach(function (f, i) {
+      var n = numberRows[i] || { qty: 1, tax: 0, sub: 0 };
+      var paid = n.sub + n.tax;
+      var parts = f.variant.split("/").map(clean);
+      var weight = /(\d+(?:\.\d+)?)\s*kg(?:\s*\*\s*(\d+))?/i.exec(f.variant);
+      var format = /refill/i.test(f.variant) ? "refill" : /with spool/i.test(f.variant) ? "spool" : "";
+      if (!weight || !format) {
+        out.push({ kind: "other", qty: n.qty, desc: clean(f.name + (f.variant ? ", " + f.variant : "")), unitPrice: Math.round(paid / n.qty * 100) / 100 });
+        return;
+      }
+      var cm = /^(.*?)\s*\(([\d\s]+)\)\s*$/.exec(parts[0]);
+      var names = [cm ? cm[1] : parts[0]], codes = cm ? clean(cm[2]).split(" ") : [];
+      var pack = weight[2] ? parseInt(weight[2], 10) : 1;
+      if (pack > 1 && codes.length > 1) {
+        var split = names[0].split(/\s+and\s+|\s*,\s*/i).map(clean).filter(Boolean);
+        if (split.length === codes.length) names = split;
+      }
+      if (names.length === 1) codes = codes.slice(0, 1);
+      var units = n.qty * pack;
+      var each = Math.round(paid / units * 100) / 100;
+      var material = clean(f.name.replace(/\s+\d+(?:-\d+)?\s*Pack$/i, ""));
+      names.forEach(function (nm, k) {
+        out.push({ kind: "filament", qty: Math.max(1, Math.round(units / names.length)), material: material, colorName: title(nm),
+          colorHex: HEX_BY_CODE[codes[k]] || "#9aa39d", netG: Math.round(parseFloat(weight[1]) * 1000), spoolKind: format,
+          unitPrice: f.gift ? 0 : each });
+      });
+    });
+    // An order-level discount is not in the item rows: spread it so the items add up to the amount paid.
+    var listed = out.reduce(function (a, it) { return a + it.unitPrice * it.qty; }, 0), spread = false;
+    if (total > 0 && listed > 0 && Math.abs(listed - total) > Math.max(0.1, out.length * 0.01)) {
+      out.forEach(function (it) { it.unitPrice = Math.round(it.unitPrice * total / listed * 100) / 100; });
+      spread = true;
+    }
+    var region = pick(/\b([a-z]{2})\.store\.bambulab\.com/i);
+    var invoiceNo = pick(/Invoice Number:\s*(\S+)/i), invoiceDate = pick(/Invoice Date:\s*(\d{4}-\d{2}-\d{2})/i);
+    return {
+      orderNo: pick(/Order Number:\s*(\S+)/i),
+      store: region ? "Bambu Lab " + region.toUpperCase() + " store" : "Bambu Lab store",
+      placedAt: pick(/Payment Date:\s*(\d{4}-\d{2}-\d{2})/i) || invoiceDate,
+      status: "shipped", carrier: "", tracking: "", total: total, items: out,
+      notes: (invoiceNo ? "Invoice " + invoiceNo + (invoiceDate ? ", dated " + invoiceDate : "") + ". " : "") +
+        "Prices are per unit after discounts, including tax." + (spread ? " An order-level discount is spread across the items." : "") + (found.some(function (f) { return f.gift; }) ? " Free gifts are entered at $0." : ""),
+      mismatch: found.length !== numberRows.length
+    };
+  }
+  /* invoice-parser:end */
+
+  var pdfReady = null;
+  function loadPdfReader() {
+    if (!pdfReady) pdfReady = new Promise(function (resolve, reject) {
+      if (window.pdfjsLib) return resolve(window.pdfjsLib);
+      var el = document.createElement("script");
+      el.src = "vendor/pdf.min.js";
+      el.onload = function () {
+        if (!window.pdfjsLib) return reject(new Error("no reader"));
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+        resolve(window.pdfjsLib);
+      };
+      el.onerror = function () { pdfReady = null; reject(new Error("load failed")); };
+      document.head.append(el);
+    });
+    return pdfReady;
+  }
+  async function readInvoice(file) {
+    var lib = await loadPdfReader();
+    var doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    var pages = [];
+    for (var n = 1; n <= doc.numPages; n++) {
+      var content = await (await doc.getPage(n)).getTextContent();
+      pages.push(content.items.map(function (it) { return { str: it.str, x: it.transform[4], y: it.transform[5], font: it.fontName }; }));
+    }
+    return parseInvoice(pages);
+  }
+  $("#import-invoice").addEventListener("click", function () { $("#invoice-file").value = ""; $("#invoice-file").click(); });
+  $("#invoice-file").addEventListener("change", async function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    var btn = $("#import-invoice");
+    btn.disabled = true; btn.textContent = "Reading invoice…";
+    var draft = null, failed = false;
+    try { draft = await readInvoice(file); } catch (e) { failed = true; }
+    btn.disabled = false; btn.textContent = "Add from invoice";
+    if (failed || !draft || !draft.items.length) {
+      toast(failed ? "That file could not be read. Choose the invoice PDF from the Bambu Lab store." : "No order items were found in that PDF. You can still add the order by hand.", true);
+      return;
+    }
+    var twin = draft.orderNo && state.orders.filter(function (o) { return str(o.orderNo).toLowerCase() === draft.orderNo.toLowerCase(); })[0];
+    if (twin) { toast("Order " + draft.orderNo + " is already in your list, so it was not added again.", true); return; }
+    var spools = draft.items.reduce(function (a, it) { return a + (it.kind === "filament" ? it.qty : 0); }, 0);
+    draft.importNote = "Read from " + file.name + ": " + plural(draft.items.length, "line") + ", " + plural(spools, "spool") + ". Check the details, then save." +
+      (draft.mismatch ? " Some prices or quantities may be off, so check them against the invoice." : "");
+    openOrder(null, draft);
+  });
 
   /* ---------- examples ---------- */
   $("#clear-examples").addEventListener("click", async function () {
