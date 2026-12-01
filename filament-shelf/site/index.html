@@ -164,6 +164,13 @@ table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .th-btn .arrow { font-size: 9px; opacity: .25; }
 th[aria-sort="ascending"] .th-btn, th[aria-sort="descending"] .th-btn { color: var(--ink); }
 th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1; }
+.type-item { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.type-item:first-child { border-top: 0; padding-top: 0; }
+.type-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.type-head .have { font: 400 12.5px var(--mono); color: var(--muted); }
+.type-item dl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; }
+.type-item dt { color: var(--muted); font-size: 12.5px; font-weight: 600; padding-top: 2px; }
+.type-item dd { margin: 0; }
 .groupby { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .groupby select { width: auto; padding: 5px 8px; font-size: 13px; }
 .photo { width: 68px; height: 68px; flex: none; border-radius: 10px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
@@ -404,6 +411,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         <button class="chip-btn" type="button" data-f="empty" aria-pressed="false">Empty</button>
         <button class="chip-btn" type="button" data-f="incoming" aria-pressed="false">On the way</button>
       </div>
+      <label class="groupby"><span>Type</span>
+        <select id="spool-type"><option value="">All types</option></select></label>
+      <button class="btn small" type="button" id="type-guide">Type guide</button>
       <div class="chips" id="spool-layout" role="group" aria-label="Layout">
         <button class="chip-btn" type="button" data-f="table" aria-pressed="true">Table</button>
         <button class="chip-btn" type="button" data-f="cards" aria-pressed="false">Cards</button>
@@ -549,6 +559,19 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
   </form>
 </dialog>
 
+<!-- Type guide -->
+<dialog id="dlg-types" aria-labelledby="ty-title">
+  <form novalidate>
+    <div class="dlg-head"><h2 id="ty-title">Filament types</h2>
+      <p class="muted">PLA types are the easiest to print and suit indoor and decorative things. PETG types are tougher, cope better with heat and water, and need to be kept dry.</p></div>
+    <div class="dlg-body" id="ty-body"></div>
+    <div class="dlg-foot">
+      <span class="hint left">Temperatures are starting ranges. The Bambu Studio profile for each filament sets them for you.</span>
+      <button class="btn primary" type="button" data-close>Done</button>
+    </div>
+  </form>
+</dialog>
+
 <datalist id="materials">
   <option value="PLA Basic"></option><option value="PLA Matte"></option><option value="PLA Silk+"></option>
   <option value="PLA Translucent"></option><option value="PLA Tough+"></option><option value="PLA-CF"></option>
@@ -574,7 +597,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     spools: [], orders: [], loaded: { spools: false, orders: false },
     db: null, booted: false, readOnly: false, slow: false, failed: false,
     view: "spools", q: "", sf: "all", of: "all", group: "material",
-    layout: "table", sortKey: "material", sortDir: 1
+    layout: "table", sortKey: "material", sortDir: 1, tf: ""
   };
 
   /* ---------- helpers ---------- */
@@ -749,7 +772,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       return;
     }
     var q = state.q.toLowerCase();
+    refreshTypeOptions(coming);
     var matches = function (sp) {
+      if (state.tf && typeOf(sp) !== state.tf) return false;
       return !q || [sp.material, sp.brand, sp.colorName, sp.location, sp.notes].join(" ").toLowerCase().indexOf(q) !== -1;
     };
     var list = state.spools.filter(function (sp) {
@@ -790,6 +815,90 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         grid));
     });
   }
+  /* ---------- filament types: filter and guide ---------- */
+  var TYPE_INFO = [
+    { name: "PLA Basic", what: "The everyday PLA. Easy to print, with the widest range of colors.",
+      looks: "Smooth, slightly glossy.", good: "General prints, prototypes, toys, organizers.",
+      mind: "Softens at about 55 to 60 °C, so not for hot cars or parts left in the sun.", temps: "Nozzle 190–230 °C · Bed 35–45 °C" },
+    { name: "PLA Matte", what: "PLA with a flat, non-shiny surface that hides layer lines.",
+      looks: "Matte, soft-looking.", good: "Display models, figures, decor.",
+      mind: "Usually a little weaker between layers than PLA Basic. Same heat limit.", temps: "Nozzle 190–230 °C · Bed 35–45 °C" },
+    { name: "PLA Silk+", what: "PLA with a shiny, silk-like sheen.",
+      looks: "High gloss, almost metallic.", good: "Vases, ornaments, showpieces.",
+      mind: "Made for looks more than strength. Prints best a little slower and hotter than PLA Basic.", temps: "Nozzle 210–240 °C · Bed 35–45 °C" },
+    { name: "PLA Pure", what: "A simpler PLA recipe that Bambu Lab says gives off lower emissions. Strength is close to PLA Basic.",
+      looks: "Similar to PLA Basic, in a small set of colors.", good: "Printing in rooms you live in, kids' projects, classrooms.",
+      mind: "Prints slightly cooler than PLA Basic, so use its own profile. Bambu Lab's safety claims cover the filament, not the things you print with it.", temps: "Use the PLA Pure profile" },
+    { name: "PETG HF", what: "Tougher than PLA and better with heat and water. HF means high flow, so it prints fast.",
+      looks: "Glossy.", good: "Working parts, brackets, things for outdoors or damp places.",
+      mind: "Soaks up moisture, so dry it before printing. Strings more than PLA.", temps: "Nozzle 230–260 °C · Bed 65–75 °C" },
+    { name: "PETG Translucent", what: "See-through PETG that lets light pass.",
+      looks: "Clear or tinted, glossy.", good: "Lampshades, light covers, windows in a model.",
+      mind: "Clearest when the filament is dry and printed slowly. Same toughness as other PETG.", temps: "Nozzle 230–260 °C · Bed 65–75 °C" },
+    { name: "PETG Matte", what: "PETG with a matte surface. Bambu Lab describes it as printing as easily as PLA while lasting like PETG.",
+      looks: "Matte.", good: "Hooks, shelves, planters, working parts that should also look good.",
+      mind: "Reported as stiffer and more heat resistant than basic PETG. Still needs to be kept dry.", temps: "Nozzle 230–260 °C · Bed 65–75 °C" }
+  ];
+  function typeOf(sp) { return str(sp.material) || "Filament"; }
+  function typeCounts() {
+    var out = {};
+    var at = function (name) { return out[name] || (out[name] = { shelf: 0, coming: 0 }); };
+    state.spools.forEach(function (sp) { var c = at(typeOf(sp)); if (spoolState(sp) !== "empty") c.shelf++; });
+    incomingSpools().forEach(function (sp) { at(typeOf(sp)).coming += sp.qty; });
+    return out;
+  }
+  var typeOptionsKey = null;
+  function refreshTypeOptions() {
+    var sel = $("#spool-type");
+    var names = Object.keys(typeCounts()).sort(function (a, b) { return a.localeCompare(b); });
+    if (state.tf && names.indexOf(state.tf) === -1) state.tf = "";
+    var key = names.join("|");
+    if (key !== typeOptionsKey) {
+      typeOptionsKey = key;
+      sel.textContent = "";
+      sel.append(h("option", { value: "", text: "All types" }));
+      names.forEach(function (n) { sel.append(h("option", { value: n, text: n })); });
+    }
+    sel.value = state.tf;
+  }
+  function openTypes() {
+    var counts = typeCounts();
+    var body = $("#ty-body");
+    body.textContent = "";
+    var known = {};
+    TYPE_INFO.forEach(function (t) { known[t.name.toLowerCase()] = true; });
+    var mine = function (name) { return Object.keys(counts).filter(function (n) { return n.toLowerCase() === name.toLowerCase(); })[0]; };
+    var list = TYPE_INFO.slice().sort(function (a, b) { return (mine(b.name) ? 1 : 0) - (mine(a.name) ? 1 : 0); });
+    var head = function (name, own) {
+      var c = own ? counts[own] : null;
+      return h("div", { "class": "type-head" },
+        h("h3", { text: name }),
+        h("span", { "class": "have", text: c ? c.shelf + " on shelf · " + c.coming + " on the way" : "None yet" }),
+        own ? h("button", { "class": "btn small", type: "button", text: "Show only these", onclick: function () {
+          state.tf = own; $("#dlg-types").close(); renderSpools();
+        } }) : null);
+    };
+    list.forEach(function (t) {
+      body.append(h("section", { "class": "type-item" }, head(t.name, mine(t.name)),
+        h("p", { text: t.what }),
+        h("dl", null,
+          h("dt", { text: "Looks" }), h("dd", { text: t.looks }),
+          h("dt", { text: "Good for" }), h("dd", { text: t.good }),
+          h("dt", { text: "Keep in mind" }), h("dd", { text: t.mind }),
+          h("dt", { text: "Print at" }), h("dd", { "class": "mono", text: t.temps }))));
+    });
+    Object.keys(counts).sort().forEach(function (n) {
+      if (known[n.toLowerCase()]) return;
+      body.append(h("section", { "class": "type-item" }, head(n, n), h("p", { "class": "muted", text: "No notes for this type yet." })));
+    });
+    body.append(h("section", { "class": "type-item" },
+      h("div", { "class": "type-head" }, h("h3", { text: "Refill or with spool" })),
+      h("dl", null,
+        h("dt", { text: "Refill" }), h("dd", { text: "A coil of filament with no spool. You fit it onto a Bambu Reusable Spool. It costs less and throws away less plastic." }),
+        h("dt", { text: "With spool" }), h("dd", { text: "Comes on its own spool, ready to load. The empty spool can take refills afterwards." }))));
+    $("#dlg-types").showModal();
+  }
+
   /* Table layout: one row per material, color and format, sortable by any column. */
   var COLUMNS = [
     { key: "material", label: "Type" }, { key: "color", label: "Color" }, { key: "kind", label: "Format" },
@@ -1295,6 +1404,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     var savedSort = (localStorage.getItem("fs-sort") || "").split(":");
     if (COLUMNS.some(function (c) { return c.key === savedSort[0]; })) { state.sortKey = savedSort[0]; state.sortDir = savedSort[1] === "-1" ? -1 : 1; }
   } catch (e) { /* defaults */ }
+  $("#spool-type").addEventListener("change", function (ev) { state.tf = ev.target.value; renderSpools(); });
+  $("#type-guide").addEventListener("click", openTypes);
   function applyLayout() {
     $("#spool-layout").querySelectorAll(".chip-btn").forEach(function (c) { c.setAttribute("aria-pressed", c.getAttribute("data-f") === state.layout ? "true" : "false"); });
     $("#groupby-wrap").hidden = state.layout !== "cards";
