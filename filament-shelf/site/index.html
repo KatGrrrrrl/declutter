@@ -144,6 +144,26 @@ input[type="radio"] { width: auto; }
 .spool-rows .sub { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .spool-rows .btns { display: flex; gap: 2px; }
 .spool-rows li.is-empty .amt { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.shelf th, .shelf td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.shelf thead th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; background: var(--chip); }
+.shelf th.num, .shelf td.num { text-align: right; }
+.shelf td.num { font-family: var(--mono); }
+.shelf td.pic { width: 1%; padding-right: 0; }
+.shelf td.zero { color: var(--muted); }
+.shelf td.coming { color: var(--info); }
+.shelf td.total { font-weight: 600; }
+.shelf tbody tr:last-child td { border-bottom: 0; }
+.shelf tfoot td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
+.shelf .photo { width: 40px; height: 40px; border-radius: 8px; display: block; }
+.shelf .dot { width: 22px; height: 22px; display: block; margin: 9px; }
+.shelf .name { display: inline-flex; gap: 8px; align-items: center; }
+.th-btn { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+.th-btn .arrow { font-size: 9px; opacity: .25; }
+th[aria-sort="ascending"] .th-btn, th[aria-sort="descending"] .th-btn { color: var(--ink); }
+th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1; }
 .groupby { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .groupby select { width: auto; padding: 5px 8px; font-size: 13px; }
 .photo { width: 68px; height: 68px; flex: none; border-radius: 10px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
@@ -384,7 +404,11 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         <button class="chip-btn" type="button" data-f="empty" aria-pressed="false">Empty</button>
         <button class="chip-btn" type="button" data-f="incoming" aria-pressed="false">On the way</button>
       </div>
-      <label class="groupby"><span>Group by</span>
+      <div class="chips" id="spool-layout" role="group" aria-label="Layout">
+        <button class="chip-btn" type="button" data-f="table" aria-pressed="true">Table</button>
+        <button class="chip-btn" type="button" data-f="cards" aria-pressed="false">Cards</button>
+      </div>
+      <label class="groupby" id="groupby-wrap" hidden><span>Group by</span>
         <select id="spool-group">
           <option value="material">Material</option>
           <option value="kind">Refill or with spool</option>
@@ -549,7 +573,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
   var state = {
     spools: [], orders: [], loaded: { spools: false, orders: false },
     db: null, booted: false, readOnly: false, slow: false, failed: false,
-    view: "spools", q: "", sf: "all", of: "all", group: "material"
+    view: "spools", q: "", sf: "all", of: "all", group: "material",
+    layout: "table", sortKey: "material", sortDir: 1
   };
 
   /* ---------- helpers ---------- */
@@ -740,6 +765,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     });
     if (state.sf === "all" || state.sf === "incoming") list = list.concat(coming.filter(matches));
     if (!list.length) { root.append(blank("No spools match", "Try a different search or filter.")); return; }
+    if (state.layout === "table") { root.append(spoolTable(list)); return; }
     root.className = "groups";
     var groups = {};
     list.forEach(function (sp) { var g = groupName(sp); (groups[g] = groups[g] || []).push(sp); });
@@ -764,6 +790,73 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         grid));
     });
   }
+  /* Table layout: one row per material, color and format, sortable by any column. */
+  var COLUMNS = [
+    { key: "material", label: "Type" }, { key: "color", label: "Color" }, { key: "kind", label: "Format" },
+    { key: "shelf", label: "On shelf", num: true }, { key: "open", label: "In use", num: true },
+    { key: "coming", label: "On the way", num: true }, { key: "total", label: "Total", num: true },
+    { key: "left", label: "Left", num: true }
+  ];
+  function spoolTable(list) {
+    var byKey = {}, rows = [];
+    list.forEach(function (sp) {
+      var kind = sp.kind === "refill" ? "Refill" : "With spool";
+      var k = (str(sp.material) + "|" + str(sp.colorName) + "|" + kind).toLowerCase();
+      var r = byKey[k];
+      if (!r) {
+        r = byKey[k] = { material: str(sp.material) || "Filament", color: str(sp.colorName), hex: sp.colorHex, kind: kind,
+          shelf: 0, open: 0, coming: 0, total: 0, left: 0, empty: 0, low: false };
+        rows.push(r);
+      }
+      if (sp.incoming) { r.coming += sp.qty; r.total += sp.qty; return; }
+      var st = spoolState(sp);
+      if (st === "empty") { r.empty++; return; }
+      r.shelf++; r.total++; r.left += num(sp.remainingG);
+      if (st === "open") r.open++;
+      if (isLow(sp)) r.low = true;
+    });
+    var key = state.sortKey, dir = state.sortDir;
+    var cmp = function (a, b, k) { return typeof a[k] === "number" ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k])); };
+    rows.sort(function (a, b) {
+      return dir * cmp(a, b, key) || cmp(a, b, "material") || cmp(a, b, "color") || cmp(a, b, "kind");
+    });
+
+    var headRow = h("tr", null, h("th", { "class": "pic" }, h("span", { "class": "sr", text: "Photo" })));
+    COLUMNS.forEach(function (c) {
+      var active = c.key === key;
+      headRow.append(h("th", { "class": c.num ? "num" : null, scope: "col", "aria-sort": active ? (dir > 0 ? "ascending" : "descending") : "none" },
+        h("button", { "class": "th-btn", type: "button", onclick: function () {
+          if (state.sortKey === c.key) state.sortDir = -state.sortDir;
+          else { state.sortKey = c.key; state.sortDir = c.num ? -1 : 1; }
+          try { localStorage.setItem("fs-sort", state.sortKey + ":" + state.sortDir); } catch (e) { /* not kept */ }
+          renderSpools();
+        } }, c.label, h("span", { "class": "arrow", "aria-hidden": "true", text: active && dir < 0 ? "▼" : "▲" }))));
+    });
+    var count = function (n, cls) { return h("td", { "class": "num" + (n ? (cls ? " " + cls : "") : " zero"), text: String(n) }); };
+    var tbody = h("tbody");
+    var sum = { shelf: 0, open: 0, coming: 0, total: 0, left: 0 };
+    rows.forEach(function (r) {
+      var photo = photoFor(r.material, r.color), pic;
+      if (photo) pic = photoImg(photo);
+      else { pic = h("span", { "class": "dot" }); pic.style.background = hex(r.hex); }
+      ["shelf", "open", "coming", "total", "left"].forEach(function (k) { sum[k] += r[k]; });
+      tbody.append(h("tr", null,
+        h("td", { "class": "pic" }, pic),
+        h("td", { text: r.material }),
+        h("td", null, h("span", { "class": "name" }, r.color || "—",
+          r.low ? h("span", { "class": "pill low", text: "Low" }) : null,
+          r.empty ? h("span", { "class": "pill", text: r.empty + " empty" }) : null)),
+        h("td", { text: r.kind }),
+        count(r.shelf), count(r.open), count(r.coming, "coming"), count(r.total, "total"),
+        h("td", { "class": "num" + (r.left ? "" : " zero"), text: kg(r.left) })));
+    });
+    var foot = h("tfoot", null, h("tr", null,
+      h("td", { "class": "pic" }), h("td", { colspan: "3", text: plural(rows.length, "row") }),
+      count(sum.shelf), count(sum.open), count(sum.coming, "coming"), count(sum.total, "total"),
+      h("td", { "class": "num", text: kg(sum.left) })));
+    return h("div", { "class": "table-wrap" }, h("table", { "class": "shelf" }, h("thead", null, headRow), tbody, foot));
+  }
+
   /* Filament on orders that are not shelved yet, so the shelf shows what is already coming. */
   function incomingSpools() {
     var out = [];
@@ -1197,6 +1290,22 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     try { localStorage.setItem("fs-group", state.group); } catch (e) { /* not kept */ }
     renderSpools();
   });
+  try {
+    if (localStorage.getItem("fs-layout") === "cards") state.layout = "cards";
+    var savedSort = (localStorage.getItem("fs-sort") || "").split(":");
+    if (COLUMNS.some(function (c) { return c.key === savedSort[0]; })) { state.sortKey = savedSort[0]; state.sortDir = savedSort[1] === "-1" ? -1 : 1; }
+  } catch (e) { /* defaults */ }
+  function applyLayout() {
+    $("#spool-layout").querySelectorAll(".chip-btn").forEach(function (c) { c.setAttribute("aria-pressed", c.getAttribute("data-f") === state.layout ? "true" : "false"); });
+    $("#groupby-wrap").hidden = state.layout !== "cards";
+  }
+  $("#spool-layout").addEventListener("click", function (ev) {
+    var b = ev.target.closest(".chip-btn"); if (!b) return;
+    state.layout = b.getAttribute("data-f") === "cards" ? "cards" : "table";
+    try { localStorage.setItem("fs-layout", state.layout); } catch (e) { /* not kept */ }
+    applyLayout(); renderSpools();
+  });
+  applyLayout();
   chipGroup("#order-filters", "of", renderOrders);
 
   function route() {
