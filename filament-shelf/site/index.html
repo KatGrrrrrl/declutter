@@ -151,13 +151,13 @@ table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .shelf thead th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; background: var(--chip); }
 .shelf th.num, .shelf td.num { text-align: right; }
 .shelf td.num { font-family: var(--mono); }
-.shelf td.pic { width: 1%; padding-right: 0; }
+.shelf th.pic, .shelf td.pic { width: 88px; min-width: 88px; padding-right: 0; }
 .shelf td.zero { color: var(--muted); }
 .shelf td.coming { color: var(--info); }
 .shelf td.total { font-weight: 600; }
 .shelf tbody tr:last-child td { border-bottom: 0; }
 .shelf tfoot td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
-.shelf .photo { width: 76px; height: 76px; border-radius: 10px; display: block; }
+.shelf .photo { width: 76px; min-width: 76px; max-width: none; height: 76px; border-radius: 10px; display: block; }
 .shelf .dot { width: 30px; height: 30px; display: block; margin: 23px; }
 .shelf .name { display: inline-flex; gap: 8px; align-items: center; }
 .th-btn { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
@@ -173,7 +173,7 @@ th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1
 .type-item dd { margin: 0; }
 .groupby { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .groupby select { width: auto; padding: 5px 8px; font-size: 13px; }
-.photo { width: 104px; height: 104px; flex: none; border-radius: 12px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
+.photo { width: 104px; height: 104px; max-width: none; flex: none; border-radius: 12px; object-fit: cover; background: var(--chip); border: 1px solid var(--line); }
 .items .photo { width: 68px; height: 68px; border-radius: 10px; }
 .spool-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .spool-id .color { color: var(--muted); overflow-wrap: anywhere; }
