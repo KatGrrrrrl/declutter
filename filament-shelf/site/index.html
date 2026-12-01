@@ -144,6 +144,12 @@ input[type="radio"] { width: auto; }
 .spool-rows .sub { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .spool-rows .btns { display: flex; gap: 2px; }
 .spool-rows li.is-empty .amt { color: var(--muted); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.summary { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; color: var(--muted); font-size: 14px; }
+.summary .what { font: 600 16px var(--display); color: var(--ink); }
+.summary b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.summary .coming b { color: var(--info); }
+.groups > .summary { margin-bottom: -12px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
 table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -792,8 +798,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     });
     if (state.sf === "all" || state.sf === "incoming") list = list.concat(coming.filter(matches));
     if (!list.length) { root.append(blank("No spools match", "Try a different search or filter.")); return; }
+    root.className = state.layout === "table" ? "stack" : "groups";
+    root.append(summaryBar(list));
     if (state.layout === "table") { root.append(spoolTable(list)); return; }
-    root.className = "groups";
     var groups = {};
     list.forEach(function (sp) { var g = groupName(sp); (groups[g] = groups[g] || []).push(sp); });
     Object.keys(groups).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (name) {
@@ -899,6 +906,35 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         h("dt", { text: "Refill" }), h("dd", { text: "A coil of filament with no spool. You fit it onto a Bambu Reusable Spool. It costs less and throws away less plastic." }),
         h("dt", { text: "With spool" }), h("dd", { text: "Comes on its own spool, ready to load. The empty spool can take refills afterwards." }))));
     $("#dlg-types").showModal();
+  }
+
+  /* Counts for whatever is showing, so a filtered list still says how many types, colors and spools it holds. */
+  function summaryBar(list) {
+    var types = {}, colors = {}, shelf = 0, open = 0, coming = 0, left = 0;
+    list.forEach(function (sp) {
+      types[typeOf(sp).toLowerCase()] = true;
+      colors[(typeOf(sp) + "|" + str(sp.colorName)).toLowerCase()] = true;
+      if (sp.incoming) { coming += sp.qty; return; }
+      var st = spoolState(sp);
+      if (st === "empty") return;
+      shelf++; left += num(sp.remainingG);
+      if (st === "open") open++;
+    });
+    var nTypes = Object.keys(types).length, nColors = Object.keys(colors).length;
+    var stat = function (n, label, cls) { return h("span", { "class": cls || null }, h("b", { text: String(n) }), " " + label); };
+    var filters = [];
+    if (state.sf !== "all") filters.push({ open: "in use", sealed: "sealed", low: "running low", empty: "empty", incoming: "on the way" }[state.sf]);
+    if (state.q) filters.push("matching “" + state.q + "”");
+    var what = (state.tf || "All types") + (filters.length ? ", " + filters.join(", ") : "");
+    return h("div", { "class": "summary", role: "status" },
+      h("span", { "class": "what", text: what }),
+      state.tf ? null : stat(nTypes, nTypes === 1 ? "type" : "types"),
+      stat(nColors, nColors === 1 ? "color" : "colors"),
+      stat(shelf, "on shelf"),
+      open ? stat(open, "in use") : null,
+      stat(coming, "on the way", "coming"),
+      stat(shelf + coming, "total"),
+      h("span", null, h("b", { text: kg(left) }), " left"));
   }
 
   /* Table layout: one row per material, color and format, sortable by any column. */
