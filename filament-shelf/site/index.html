@@ -157,12 +157,15 @@ input[type="radio"], input[type="checkbox"] { width: auto; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
 table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.shelf th, .shelf td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.shelf th, .shelf td { padding: 8px 9px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
 .shelf thead th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; background: var(--chip); }
 .shelf th.num, .shelf td.num { text-align: right; }
 .shelf td.num { font-family: var(--mono); }
 .shelf th.pic, .shelf td.pic { width: 88px; min-width: 88px; padding-right: 0; }
 .shelf td.zero { color: var(--muted); }
+.shelf th.act, .shelf td.act { text-align: right; padding-left: 0; padding-right: 12px; }
+.shelf thead th.num { white-space: normal; line-height: 1.25; max-width: 76px; }
+.shelf thead th.num .th-btn { text-align: right; }
 .shelf td.coming { color: var(--info); }
 .shelf td.total { font-weight: 600; }
 .shelf tbody tr:last-child td { border-bottom: 0; }
@@ -960,13 +963,13 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       var r = byKey[k];
       if (!r) {
         r = byKey[k] = { material: str(sp.material) || "Filament", color: str(sp.colorName), hex: sp.colorHex, kind: kind,
-          shelf: 0, open: 0, coming: 0, total: 0, left: 0, empty: 0, low: false };
+          shelf: 0, open: 0, coming: 0, total: 0, left: 0, empty: 0, low: false, live: [] };
         rows.push(r);
       }
       if (sp.incoming) { r.coming += sp.qty; r.total += sp.qty; return; }
       var st = spoolState(sp);
       if (st === "empty") { r.empty++; return; }
-      r.shelf++; r.total++; r.left += num(sp.remainingG);
+      r.shelf++; r.total++; r.left += num(sp.remainingG); r.live.push(sp);
       if (st === "open") r.open++;
       if (isLow(sp)) r.low = true;
     });
@@ -987,6 +990,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
           renderSpools();
         } }, c.label, h("span", { "class": "arrow", "aria-hidden": "true", text: active && dir < 0 ? "▼" : "▲" }))));
     });
+    headRow.append(h("th", { "class": "act w" }, h("span", { "class": "sr", text: "Actions" })));
     var count = function (n, cls) { return h("td", { "class": "num" + (n ? (cls ? " " + cls : "") : " zero"), text: String(n) }); };
     var tbody = h("tbody");
     var sum = { shelf: 0, open: 0, coming: 0, total: 0, left: 0 };
@@ -1003,12 +1007,14 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
           r.empty ? h("span", { "class": "pill", text: r.empty + " empty" }) : null)),
         h("td", { text: r.kind }),
         count(r.shelf), count(r.open), count(r.coming, "coming"), count(r.total, "total"),
-        h("td", { "class": "num" + (r.left ? "" : " zero"), text: kg(r.left) })));
+        h("td", { "class": "num" + (r.left ? "" : " zero"), text: kg(r.left) }),
+        h("td", { "class": "act w" }, r.live.length ? h("button", { "class": "btn small", type: "button", text: "Finished one",
+          "aria-label": "Mark one " + r.material + " " + r.color + " as finished", onclick: function () { finishOne(r.live); } }) : null)));
     });
     var foot = h("tfoot", null, h("tr", null,
       h("td", { "class": "pic" }), h("td", { colspan: "3", text: plural(rows.length, "row") }),
       count(sum.shelf), count(sum.open), count(sum.coming, "coming"), count(sum.total, "total"),
-      h("td", { "class": "num", text: kg(sum.left) })));
+      h("td", { "class": "num", text: kg(sum.left) }), h("td", { "class": "act w" })));
     return h("div", { "class": "table-wrap" }, h("table", { "class": "shelf" }, h("thead", null, headRow), tbody, foot));
   }
 
@@ -1090,6 +1096,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     var btns = h("div", { "class": "btns" });
     if (st === "sealed") btns.append(h("button", { "class": "btn small w", type: "button", text: n > 1 ? "Open one" : "Open it", "aria-label": "Open a sealed " + name, onclick: function () { openSealed(sp); } }));
     if (st === "open") btns.append(h("button", { "class": "btn small w", type: "button", text: "Log use", "aria-label": "Log use of " + name, onclick: function () { openUse(sp); } }));
+    if (st !== "empty") btns.append(h("button", { "class": "btn small quiet w", type: "button", text: n > 1 ? "Finished one" : "Finished", "aria-label": "Mark one " + name + " as finished", onclick: function () { finishOne(spools); } }));
     btns.append(h("button", { "class": "btn small quiet w", type: "button", text: n > 1 ? "Edit one" : "Edit", "aria-label": "Edit " + name, onclick: function () { openSpool(sp); } }));
     return h("li", { "class": st === "empty" ? "is-empty" : null },
       art,
@@ -1247,6 +1254,25 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     if (!(await ask("Delete " + (str(sp.material) || "this spool") + (str(sp.colorName) ? " · " + str(sp.colorName) : "") + "? This cannot be undone.", "Delete spool"))) return;
     if (await save(function (db) { return db.doc("spools/" + sp.id).delete(); }, "Spool deleted")) $("#dlg-spool").close();
   });
+  /* Mark one spool out of a set as used up. Picks the one in use with the least left, else a sealed one. */
+  async function finishOne(spools) {
+    var live = spools.filter(function (sp) { return spoolState(sp) !== "empty"; });
+    if (!live.length) return;
+    var open = live.filter(function (sp) { return spoolState(sp) === "open"; })
+      .sort(function (a, b) { return num(a.remainingG) - num(b.remainingG); });
+    var sp = open[0] || live[0];
+    var name = [str(sp.material), str(sp.colorName)].filter(Boolean).join(" ") || "spool";
+    var format = sp.kind === "refill" ? "refill" : "spool";
+    var same = state.spools.filter(function (o) {
+      return spoolState(o) !== "empty" && str(o.material) === str(sp.material) && str(o.colorName) === str(sp.colorName) && (o.kind === "refill") === (sp.kind === "refill");
+    }).length;
+    var left = Math.max(0, same - 1);
+    var which = open.length ? "the one in use (" + grams(sp.remainingG) + " left)" : "one sealed " + format;
+    if (!(await ask("Mark one " + name + " " + format + " as finished? This uses up " + which + ". You will have " + left + " left on the shelf.", "Mark finished"))) return;
+    save(function (db) {
+      return db.doc("spools/" + sp.id).update({ remainingG: 0, state: "empty", finishedAt: today(), openedAt: str(sp.openedAt) || today(), updatedAt: new Date().toISOString() });
+    }, name + " marked as finished");
+  }
   function openSealed(sp) {
     save(function (db) { return db.doc("spools/" + sp.id).update({ state: "open", openedAt: str(sp.openedAt) || today(), updatedAt: new Date().toISOString() }); }, "Marked as in use");
   }
