@@ -177,6 +177,11 @@ table.shelf { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .th-btn .arrow { font-size: 9px; opacity: .25; }
 th[aria-sort="ascending"] .th-btn, th[aria-sort="descending"] .th-btn { color: var(--ink); }
 th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1; }
+.shelfcheck { background: var(--chip); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.shelfcheck p { margin: 0; }
+.shelfcheck ul { margin: 2px 0 0; padding-left: 18px; }
+.shelfcheck .ok { color: var(--accent); font-weight: 600; }
+.shelfcheck .warn { color: var(--warn); font-weight: 600; }
 .type-item { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .type-item:first-child { border-top: 0; padding-top: 0; }
 .type-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
@@ -530,6 +535,10 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     <div class="dlg-body">
       <p class="hint" id="or-import-note" hidden></p>
       <label class="radio" id="or-arrived-wrap"><input type="checkbox" id="or-arrived"> It has arrived. Add its filament to my shelf when I save.</label>
+      <div class="shelfcheck" id="or-shelfcheck" hidden>
+        <div id="or-shelfcheck-body"></div>
+        <label class="radio" id="or-add-missing-wrap" hidden><input type="checkbox" id="or-add-missing"> <span id="or-add-missing-label"></span></label>
+      </div>
       <div class="fields">
         <label class="field"><span>Order number</span>
           <input id="or-number" placeholder="US123456789" autocomplete="off"></label>
@@ -1343,7 +1352,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         h("label", { "class": "field s2" }, h("span", { text: "Quantity" }), h("input", { id: id("qty"), "data-f": "qty", type: "number", inputmode: "numeric", min: "1", step: "1", value: Math.max(1, Math.round(num(it.qty) || 1)) })),
         h("label", { "class": "field s2" }, h("span", { text: "Price each" }), h("input", { id: id("unitPrice"), "data-f": "unitPrice", type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "0.00", value: it.unitPrice != null && it.unitPrice !== "" ? num(it.unitPrice) : "" }))),
       fil, other,
-      h("div", null, h("button", { "class": "btn small quiet danger", type: "button", text: "Remove item", onclick: function () { row.remove(); } })));
+      h("div", null, h("button", { "class": "btn small quiet danger", type: "button", text: "Remove item", onclick: function () { row.remove(); refreshShelfCheck(); } })));
     var sync = function () { fil.hidden = kind.value !== "filament"; other.hidden = kind.value === "filament"; };
     kind.addEventListener("change", sync); sync();
     return row;
@@ -1365,12 +1374,17 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
   }
   function openOrder(o, draft) {
     editingOrder = o;
-    $("#or-title").textContent = o ? "Edit order" : draft ? "Check the invoice" : "Add order";
+    $("#or-title").textContent = o && draft ? "This invoice matches an order you have" : o ? "Edit order" : draft ? "Check the invoice" : "Add order";
     $("#or-arrived").checked = false;
-    $("#or-arrived-wrap").hidden = !!o;
+    $("#or-arrived-wrap").hidden = !!(o && o.received === true);
+    $("#or-add-missing").checked = false;
     $("#or-import-note").hidden = !draft;
     $("#or-import-note").textContent = draft ? str(draft.importNote) : "";
-    if (draft) o = draft;
+    if (draft && o) {
+      var kept = str(o.notes) && !/^(Entered from|Invoice )/.test(str(o.notes)) ? " " + str(o.notes) : "";
+      o = Object.assign({}, o, { orderNo: draft.orderNo || o.orderNo, store: draft.store || o.store, placedAt: draft.placedAt || o.placedAt,
+        total: draft.total != null ? draft.total : o.total, items: draft.items, notes: str(draft.notes) + kept });
+    } else if (draft) o = draft;
     $("#or-number").value = o ? str(o.orderNo) : "";
     $("#or-store").value = o ? str(o.store) : "Bambu Lab store";
     $("#or-date").value = o ? str(o.placedAt) : today();
@@ -1383,11 +1397,14 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     var items = o && Array.isArray(o.items) && o.items.length ? o.items : [null];
     items.forEach(function (it) { box.append(itemRow(it)); });
     $("#or-delete").hidden = !editingOrder;
+    refreshShelfCheck();
     $("#dlg-order").showModal();
   }
+  ["input", "change"].forEach(function (evName) { $("#or-items").addEventListener(evName, function () { refreshShelfCheck(); }); });
   $("#or-add-item").addEventListener("click", function () {
     var row = itemRow(null); $("#or-items").append(row);
     row.scrollIntoView({ block: "nearest" });
+    refreshShelfCheck();
   });
   $("#form-order").addEventListener("submit", async function (ev) {
     ev.preventDefault();
@@ -1404,7 +1421,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     };
     var btn = $("#or-save"); btn.disabled = true;
     var target = editingOrder;
-    var arrived = !target && $("#or-arrived").checked;
+    var shelved = !!(target && target.received === true);
+    var arrived = !shelved && $("#or-arrived").checked;
+    var missing = shelved && $("#or-add-missing").checked ? shelfCheck(target, items).missing : [];
     if (arrived) data.status = "delivered";
     var newId = null;
     var ok = await save(async function (db) {
@@ -1412,10 +1431,12 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       data.createdAt = now; data.received = false;
       var ref = await db.collection("orders").add(data);
       newId = ref && ref.id;
-    }, target ? "Order saved" : arrived ? null : "Order added");
+    }, arrived || missing.length ? null : target ? "Order saved" : "Order added");
     btn.disabled = false;
     if (ok) $("#dlg-order").close();
-    if (ok && arrived && newId) await shelve(Object.assign({}, data, { id: newId }), null);
+    var orderId = target ? target.id : newId;
+    if (ok && arrived && orderId) await shelve(Object.assign({}, target || {}, data, { id: orderId }), null);
+    else if (ok && missing.length) await addMissingSpools(Object.assign({}, target, data), missing);
   });
   $("#or-delete").addEventListener("click", async function () {
     var o = editingOrder; if (!o) return;
@@ -1426,6 +1447,95 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
     save(function (db) { return db.doc("orders/" + o.id).update({ status: status, updatedAt: new Date().toISOString() }); },
       status === "shipped" ? "Marked as shipped" : "Marked as delivered");
   }
+  function spoolDocFrom(it, o, now) {
+    var net = Math.max(1, Math.round(num(it.netG) || 1000));
+    var doc = { material: str(it.material) || "Filament", brand: "Bambu Lab", colorName: str(it.colorName), colorHex: hex(it.colorHex),
+      kind: it.spoolKind === "refill" ? "refill" : "spool", netG: net, remainingG: net, state: "sealed", location: "",
+      price: it.unitPrice == null ? null : num(it.unitPrice), openedAt: "", notes: "", orderId: o.id, createdAt: now, updatedAt: now };
+    if (o.example === true) doc.example = true;
+    return doc;
+  }
+  /* Compare what an order lists with the spools on the shelf that came from it. */
+  function variantKey(material, color, kind) { return (str(material) + "|" + str(color) + "|" + (kind === "refill" ? "refill" : "spool")).toLowerCase(); }
+  function variantLabel(material, color, kind) { return [str(material), str(color)].filter(Boolean).join(" ") + (kind === "refill" ? " (refill)" : " (with spool)"); }
+  function shelfCheck(order, items) {
+    var want = {}, have = {}, out = { want: 0, have: 0, missing: [], extra: [] };
+    (items || []).forEach(function (it) {
+      if (!it || it.kind !== "filament") return;
+      var k = variantKey(it.material, it.colorName, it.spoolKind);
+      if (!want[k]) want[k] = { n: 0, it: it, label: variantLabel(it.material, it.colorName, it.spoolKind) };
+      want[k].n += Math.max(1, Math.round(num(it.qty) || 1));
+    });
+    state.spools.forEach(function (sp) {
+      if (sp.orderId !== order.id) return;
+      var k = variantKey(sp.material, sp.colorName, sp.kind);
+      if (!have[k]) have[k] = { n: 0, label: variantLabel(sp.material, sp.colorName, sp.kind) };
+      have[k].n++;
+    });
+    Object.keys(want).forEach(function (k) {
+      out.want += want[k].n;
+      var got = have[k] ? have[k].n : 0;
+      if (want[k].n > got) out.missing.push({ it: want[k].it, n: want[k].n - got, label: want[k].label });
+    });
+    Object.keys(have).forEach(function (k) {
+      out.have += have[k].n;
+      var listed = want[k] ? want[k].n : 0;
+      if (have[k].n > listed) out.extra.push({ n: have[k].n - listed, label: have[k].label });
+    });
+    return out;
+  }
+  function refreshShelfCheck() {
+    var o = editingOrder, box = $("#or-shelfcheck");
+    if (!o || o.received !== true) { box.hidden = true; return; }
+    var c = shelfCheck(o, readItems()), body = $("#or-shelfcheck-body");
+    var lines = function (list) { return h("ul", null, list.map(function (m) { return h("li", { text: m.n + " × " + m.label }); })); };
+    var gap = c.missing.reduce(function (a, m) { return a + m.n; }, 0);
+    body.textContent = "";
+    body.append(h("p", null, h("span", { "class": c.missing.length || c.extra.length ? "warn" : "ok", text: "Shelf check: " }),
+      "this order lists " + plural(c.want, "spool") + ", and " + c.have + " from it " + (c.have === 1 ? "is" : "are") + " on your shelf." +
+      (c.missing.length || c.extra.length ? "" : " They match.")));
+    if (c.missing.length) body.append(h("p", { text: "Listed on the order but not on your shelf:" }), lines(c.missing));
+    if (c.extra.length) body.append(h("p", { text: "On your shelf from this order but not listed on it:" }), lines(c.extra),
+      h("p", { "class": "hint", text: "Nothing is removed for you. If those are wrong, delete them from the Cards layout." }));
+    $("#or-add-missing-wrap").hidden = !gap;
+    $("#or-add-missing-label").textContent = "Add the " + plural(gap, "missing spool") + " to my shelf when I save.";
+    if (!gap) $("#or-add-missing").checked = false;
+    box.hidden = false;
+  }
+  async function addMissingSpools(o, missing) {
+    var made = 0, now = new Date().toISOString();
+    var ok = await save(async function (db) {
+      for (var i = 0; i < missing.length; i++) {
+        for (var k = 0; k < missing[i].n; k++) { await db.collection("spools").add(spoolDocFrom(missing[i].it, o, now)); made++; }
+      }
+    });
+    if (ok) toast("Order saved, and " + plural(made, "spool") + " added to your shelf");
+  }
+  /* An invoice belongs to an order already listed when the order number is the same, or when an order
+     entered without a number has the same total or the same filament. */
+  function findOrderMatch(draft) {
+    var signature = function (items) {
+      var counts = {};
+      (items || []).forEach(function (it) {
+        if (!it || it.kind !== "filament") return;
+        var k = variantKey(it.material, it.colorName, it.spoolKind);
+        counts[k] = (counts[k] || 0) + Math.max(1, Math.round(num(it.qty) || 1));
+      });
+      return Object.keys(counts).sort().map(function (k) { return k + ":" + counts[k]; }).join(";");
+    };
+    var no = str(draft.orderNo).toLowerCase();
+    if (no) {
+      var same = state.orders.filter(function (o) { return str(o.orderNo).toLowerCase() === no; })[0];
+      if (same) return { order: same, by: "number" };
+    }
+    var sig = signature(draft.items), found = null;
+    state.orders.forEach(function (o) {
+      if (found || str(o.orderNo)) return;     // an order with a different number is a different order
+      var sameTotal = num(draft.total) > 0 && Math.abs(orderTotal(o) - num(draft.total)) < 0.06;
+      if (sameTotal || (sig && signature(o.items) === sig)) found = { order: o, by: "contents" };
+    });
+    return found;
+  }
   async function shelve(o, btn) {
     if (btn) btn.disabled = true;
     var made = 0, now = new Date().toISOString();
@@ -1434,12 +1544,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       for (var i = 0; i < list.length; i++) {
         var it = list[i], qty = Math.max(1, Math.min(99, Math.round(num(it.qty) || 1)));
         for (var k = 0; k < qty; k++) {
-          var net = Math.max(1, Math.round(num(it.netG) || 1000));
-          var doc = { material: str(it.material) || "Filament", brand: "Bambu Lab", colorName: str(it.colorName), colorHex: hex(it.colorHex),
-            kind: it.spoolKind === "refill" ? "refill" : "spool", netG: net, remainingG: net, state: "sealed", location: "",
-            price: it.unitPrice == null ? null : num(it.unitPrice), openedAt: "", notes: "", orderId: o.id, createdAt: now, updatedAt: now };
-          if (o.example === true) doc.example = true;
-          await db.collection("spools").add(doc);
+          await db.collection("spools").add(spoolDocFrom(it, o, now));
           made++;
         }
       }
@@ -1609,11 +1714,18 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       toast(failed ? "That file could not be read. Choose the invoice PDF from the Bambu Lab store." : "No order items were found in that PDF. You can still add the order by hand.", true);
       return;
     }
-    var twin = draft.orderNo && state.orders.filter(function (o) { return str(o.orderNo).toLowerCase() === draft.orderNo.toLowerCase(); })[0];
-    if (twin) { toast("Order " + draft.orderNo + " is already in your list, so it was not added again.", true); return; }
     var spools = draft.items.reduce(function (a, it) { return a + (it.kind === "filament" ? it.qty : 0); }, 0);
-    draft.importNote = "Read from " + file.name + ": " + plural(draft.items.length, "line") + ", " + plural(spools, "spool") + ". Check the details, then save." +
-      (draft.mismatch ? " Some prices or quantities may be off, so check them against the invoice." : "");
+    var read = "Read from " + file.name + ": " + plural(draft.items.length, "line") + ", " + plural(spools, "spool") + ". ";
+    var caution = draft.mismatch ? " Some prices or quantities may be off, so check them against the invoice." : "";
+    var match = findOrderMatch(draft);
+    if (match) {
+      var which = match.by === "number" ? "Order " + draft.orderNo + " is already in your list."
+        : "This looks like the order you entered for " + (niceDate(match.order.placedAt) || "an earlier date") + " (" + money(orderTotal(match.order)) + ").";
+      draft.importNote = read + which + " Saving updates that order from the invoice, so nothing is added twice." + caution;
+      openOrder(match.order, draft);
+      return;
+    }
+    draft.importNote = read + "Check the details, then save." + caution;
     openOrder(null, draft);
   });
 
