@@ -456,7 +456,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
         <button class="chip-btn" type="button" data-f="delivered" aria-pressed="false">Delivered</button>
       </div>
       <span class="spacer"></span>
-      <button class="btn w" type="button" id="import-invoice">Add from invoice</button>
+      <button class="btn w" type="button" id="import-invoice">Import order</button>
       <input type="file" id="invoice-file" accept="application/pdf,.pdf" hidden>
       <button class="btn primary w" type="button" id="add-order">Add order</button>
     </div>
@@ -570,6 +570,25 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       <button class="btn quiet danger left" type="button" id="or-delete">Delete order</button>
       <button class="btn" type="button" data-close>Cancel</button>
       <button class="btn primary" type="submit" id="or-save">Save order</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Order import -->
+<dialog id="dlg-import" aria-labelledby="im-title">
+  <form id="form-import" novalidate>
+    <div class="dlg-head"><h2 id="im-title">Import an order</h2>
+      <p class="muted">Paste an order confirmation email, the order page or invoice text. Or choose the invoice PDF.</p></div>
+    <div class="dlg-body">
+      <label class="field"><span>Pasted order</span>
+        <textarea id="im-text" rows="10" style="min-height: 180px" spellcheck="false"
+          placeholder="Order Number: CA1234567890&#10;PLA Basic&#10;Jade White (10100) / Refill / 1 kg&#10;$19.99 × 2&#10;Total $45.18"></textarea></label>
+      <p id="im-msg" role="alert" style="color: var(--bad); min-height: 1.5em"></p>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn left" type="button" id="im-pdf">Choose a PDF</button>
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" id="im-read">Read order</button>
     </div>
   </form>
 </dialog>
@@ -1673,6 +1692,174 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       mismatch: found.length !== numberRows.length
     };
   }
+  /* Text of a PDF's pages, one line per row of the page. */
+  function pagesToText(pages) {
+    var out = [];
+    pages.forEach(function (items) {
+      var rows = [];
+      items.slice().sort(function (a, b) { return b.y - a.y || a.x - b.x; }).forEach(function (it) {
+        var last = rows[rows.length - 1];
+        if (last && Math.abs(last.y - it.y) <= 2) last.items.push(it); else rows.push({ y: it.y, items: [it] });
+      });
+      rows.forEach(function (r) {
+        r.items.sort(function (a, b) { return a.x - b.x; });
+        out.push(r.items.map(function (i) { return i.str; }).join(" "));
+      });
+    });
+    return out.join("\n");
+  }
+  /* Pasted order text (confirmation email, order page, invoice text) into a draft order, or null.
+     known: { materials: [names], colors: [{ material, color, code }], extras: [names of non-filament products] } */
+  function parseOrderText(raw, known) {
+    known = known || {};
+    var clean = function (v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim(); };
+    var title = function (v) { return clean(v).replace(/(^|[\s-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
+    var lines = String(raw || "").replace(/[−–]/g, "-").split(/\r?\n/).map(clean).filter(Boolean);
+    if (!lines.length) return null;
+    var text = lines.join("\n");
+    var MONEY = /(-)?(?:(?:CA|US|AU|NZ|C|A)?\$|€|£)\s?(\d[\d,]*\.\d\d)(?!\d)|(-)?\b(\d[\d,]*\.\d\d)\s?(?:CAD|USD|AUD|EUR|GBP)\b/g;
+    var monies = function (line) {
+      var out = [], m; MONEY.lastIndex = 0;
+      while ((m = MONEY.exec(line))) { if (!(m[1] || m[3])) out.push(parseFloat((m[2] || m[4]).replace(/,/g, ""))); }
+      return out;
+    };
+    var SUMMARY = /^(sub-?\s?total|shipping|delivery|tax(es)?\b|gst|hst|pst|qst|vat|discount|coupon|promo|grand total|order total|total|amount|payment|paid|billing|ship(ping)? to|bill to)/i;
+    var BASE = /(^|[^A-Za-z0-9])(PLA|PETG|PCTG|ABS|ASA|TPU|PAHT|PA12|PA6|PA|PPS|PPA|PVA|PET|PC|HIPS)(?![A-Za-z])/;
+    var MOD = /^(?:[- ](?:CF|GF|HF|basic|matte|silk\+?|pure|translucent|tough\+?|galaxy|sparkle|marble|metal|glow|wood|aero|lite|dynamic|gradient|dual color|95A|90A|85A|for AMS|plus|pro)|\+)(?![A-Za-z0-9])/i;
+    var materialIn = function (line) {            // { name, at, end } for the first filament type named in the line
+      var m = BASE.exec(line); if (!m) return null;
+      var at = m.index + m[1].length, end = at + m[2].length, x;
+      while ((x = MOD.exec(line.slice(end)))) end += x[0].length;
+      var name = line.slice(at, end), low = name.toLowerCase();
+      (known.materials || []).forEach(function (k) { if (k.toLowerCase() === low) name = k; });
+      return { name: name, at: at, end: end };
+    };
+    var weightOf = function (s) {
+      var kg = /(\d+(?:\.\d+)?)\s*kg\b/i.exec(s); if (kg) return Math.round(parseFloat(kg[1]) * 1000);
+      var g = /\b(\d{3,4})\s*g\b/i.exec(s); return g ? parseInt(g[1], 10) : 0;
+    };
+    var hasFormat = function (s) { return /\brefill\b|with spool/i.test(s); };
+    var isVariant = function (l) { return /^variant\s*:/i.test(l) || (weightOf(l) > 0 && hasFormat(l)) || /\(\d{5}(?:\s+\d{5})*\)\s*\//.test(l); };
+    var isNoise = function (l) { return /^sku\s*:/i.test(l) || SUMMARY.test(l) || /^(x|×|qty|quantity)?\s*:?\s*\d{1,3}$/i.test(l) || (monies(l).length > 0 && !/[A-Za-z]{3}/.test(l.replace(MONEY, ""))); };
+
+    /* find the items: a variant line (color / format / weight) with its product name, or a line naming a filament type */
+    var starts = [], used = {};
+    lines.forEach(function (l, i) {
+      if (!isVariant(l) || SUMMARY.test(l)) return;
+      var v = clean(l.replace(/^variant\s*:/i, "")), mat = materialIn(v), first = i, name = "";
+      if (mat) { name = mat.name; v = clean(v.slice(0, mat.at) + " " + v.slice(mat.end)).replace(/^[\s\-:,|/]+/, ""); }
+      else for (var b = i - 1; b >= 0 && b >= i - 4; b--) {
+        if (used[b]) break;
+        if (isNoise(lines[b])) continue;
+        var pm = materialIn(lines[b]);
+        name = pm ? pm.name : clean(clean(lines[b].replace(MONEY, "")).replace(/\s+\d{1,2}$/, "").replace(/\s+\d+(?:-\d+)?\s*Pack$/i, ""));
+        first = b; used[b] = true; break;
+      }
+      used[i] = true;
+      starts.push({ first: first, at: i, name: name, variant: v, labelled: /^variant\s*:/i.test(l) });
+    });
+    lines.forEach(function (l, i) {
+      if (used[i] || SUMMARY.test(l) || /^sku\s*:/i.test(l)) return;
+      var mat = materialIn(l);
+      if (mat) { starts.push({ first: i, at: i, name: mat.name, rest: clean(l.slice(mat.end)).replace(/^[\s\-:,|/]+/, ""), loose: true }); return; }
+      var low = l.toLowerCase(), extra = (known.extras || []).filter(function (e) { return low.indexOf(e.toLowerCase()) >= 0; })[0];
+      if (extra) starts.push({ first: i, at: i, other: extra, loose: true });
+    });
+    starts.sort(function (a, b) { return a.first - b.first; });
+
+    var out = [], guessed = false;
+    starts.forEach(function (st, n) {
+      var stop = Math.min(lines.length, st.at + 8, starts[n + 1] ? starts[n + 1].first : lines.length), zone = [];
+      for (var i = st.first; i < stop; i++) { if (i > st.at && SUMMARY.test(lines[i])) break; zone.push(lines[i]); }
+      var qty = 0, cash = [], rowCash = [];
+      zone.forEach(function (l) {
+        var ms = monies(l); cash = cash.concat(ms); if (ms.length > rowCash.length) rowCash = ms;
+        var bare = l.replace(MONEY, " $ ");
+        var q = /(?:^|\s)(?:x|×|qty\.?|quantity)\s*:?\s*(\d{1,3})(?!\d|\.\d)/i.exec(bare) || /(?:^|\s)(\d{1,3})\s*(?:x|×)(?=\s|$)/i.exec(bare) ||
+          /^(\d{1,2})$/.exec(bare) || /(?:^|\s)(\d{1,2})\s+\$/.exec(bare);
+        if (q && !qty) qty = parseInt(q[1], 10);
+      });
+      if (st.loose && !cash.length && !qty) return;        // a product only mentioned in passing
+      qty = Math.max(1, Math.min(99, qty || 1));
+      var each = 0;
+      var perUnit = /\beach\b|\/\s?ea\b|\bper (?:spool|unit|roll|item)\b/i.test(zone.join(" ")) || zone.some(function (l) {
+        var bare = l.replace(MONEY, " $ "); return /\$\s*(?:x|×)\s*\d|\d\s*(?:x|×)\s*\$/i.test(bare);
+      });
+      if (cash.length === 1) { each = cash[0]; guessed = guessed || (qty > 1 && !perUnit); }
+      else if (cash.length > 1 && perUnit && rowCash.length < 4) each = cash[0];
+      else if (cash.length > 1) {
+        var pair = null;
+        cash.forEach(function (a) { cash.forEach(function (b) { if (!pair && qty > 1 && Math.abs(a * qty - b) < 0.02) pair = a; }); });
+        if (pair != null) each = pair;
+        else if (rowCash.length >= 4) each = (rowCash[rowCash.length - 1] + rowCash[rowCash.length - 2]) / qty;   // invoice row: price, discount, tax, subtotal
+        else { each = cash[cash.length - 1] / (qty > 1 && cash.length > 1 ? qty : 1); guessed = guessed || qty > 1; }
+      }
+      each = Math.round(each * 100) / 100;
+      var blob = zone.join(" ");
+      if (st.other) { out.push({ kind: "other", qty: qty, desc: st.other, unitPrice: each }); return; }
+      var variant = st.variant || "", weight = weightOf(variant) || weightOf(blob);
+      if (!st.loose && !(weightOf(variant) && hasFormat(variant)) && st.labelled) {        // an accessory with a variant line
+        out.push({ kind: "other", qty: qty, desc: clean(st.name + (variant ? ", " + variant : "")), unitPrice: each }); return;
+      }
+      var pack = /kg\s*[*x×]\s*(\d+)/i.exec(variant) || /\b(\d+)\s*-?\s*pack\b/i.exec(blob), units = qty * (pack ? Math.max(1, parseInt(pack[1], 10)) : 1);
+      var lead = clean((variant || st.rest || "").split("/")[0]);
+      var cm = /^(.*?)\s*\(([\d\s]+)\)\s*$/.exec(lead), color = cm ? cm[1] : "", code = cm ? clean(cm[2]).split(" ")[0] : "";
+      if (!color) {
+        var lowBlob = blob.toLowerCase(), best = null;
+        (known.colors || []).forEach(function (c) {
+          if (c.material.toLowerCase() !== st.name.toLowerCase()) return;
+          var at = lowBlob.search(new RegExp("(^|[^a-z])" + c.color.toLowerCase().replace(/[^a-z0-9 ]/g, "\\$&") + "([^a-z]|$)"));
+          if (at >= 0 && (!best || c.color.length > best.color.length)) best = c;
+        });
+        if (best) { color = best.color; code = best.code; }
+        else color = clean(lead.replace(MONEY, " ").replace(/\b\d+(?:\.\d+)?\s*k?g\b/ig, " ").replace(/\b(refill|filament|with spool|spool|bambu lab|bambu|qty|quantity)\b/ig, " ")
+          .replace(/(?:^|\s)(?:x|×)\s*\d+|\d+\s*(?:x|×)(?=\s|$)/ig, " ").replace(/[^A-Za-z+ '-]/g, " ")).replace(/^[\s\-']+|[\s\-']+$/g, "");
+      }
+      if (!code) (known.colors || []).forEach(function (c) { if (c.material.toLowerCase() === st.name.toLowerCase() && c.color.toLowerCase() === color.toLowerCase()) code = c.code; });
+      out.push({ kind: "filament", qty: units, material: st.name, colorName: title(color), colorHex: HEX_BY_CODE[code] || "#9aa39d",
+        netG: weight || 1000, spoolKind: /\brefill\b/i.test(variant || blob) ? "refill" : "spool", unitPrice: Math.round(each * qty / units * 100) / 100 });
+    });
+    if (!out.length) return null;
+
+    var pick = function (re) { var m = re.exec(text); return m ? m[1] : ""; };
+    var total = null;
+    [/^(?:grand total|order total|total paid|amount paid|total charged)/i, /^total\b/i].forEach(function (re) {
+      if (total != null) return;
+      lines.forEach(function (l, i) {
+        if (!re.test(l)) return;
+        var ms = monies(l); if (!ms.length && lines[i + 1] && !/[A-Za-z]{3}/.test(lines[i + 1].replace(MONEY, ""))) ms = monies(lines[i + 1]);
+        if (ms.length) total = ms[ms.length - 1];
+      });
+    });
+    var listed = out.reduce(function (a, it) { return a + it.unitPrice * it.qty; }, 0), spread = false, off = false;
+    if (total > 0 && listed > 0 && Math.abs(listed - total) > Math.max(0.1, out.length * 0.01)) {
+      var ratio = total / listed;
+      if (ratio > 0.55 && ratio < 1.4) { out.forEach(function (it) { it.unitPrice = Math.round(it.unitPrice * ratio * 100) / 100; }); spread = true; }
+      else off = true;
+    }
+    var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    var iso = function (y, m, d) { y = +y; m = +m; d = +d; return y > 1999 && m >= 1 && m <= 12 && d >= 1 && d <= 31 ? y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0") : ""; };
+    var dateIn = function (s) {
+      var m = /\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/.exec(s); if (m) return iso(m[1], m[2], m[3]);
+      m = /\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d\d)\b/.exec(s); if (m && MONTHS[m[1].toLowerCase()]) return iso(m[3], MONTHS[m[1].toLowerCase()], m[2]);
+      m = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[a-z]*\.?,?\s+(20\d\d)\b/.exec(s); if (m && MONTHS[m[2].toLowerCase()]) return iso(m[3], MONTHS[m[2].toLowerCase()], m[1]);
+      m = /\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/.exec(s); if (m) return +m[1] > 12 ? iso(m[3], m[2], m[1]) : iso(m[3], m[1], m[2]);
+      return "";
+    };
+    var dated = lines.filter(function (l) { return /(payment date|order date|ordered on|order placed|placed on|date of order|invoice date)/i.test(l) && dateIn(l); })[0];
+    var orderNo = pick(/\border\s*(?:number|no\.?|id|#)?\s*[:#]?\s*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,})/i);
+    var tracking = pick(/\btracking\s*(?:number|no\.?|id|#|code)?\s*[:#]?\s*((?=[A-Z0-9]*\d)[A-Z0-9]{8,34})\b/i);
+    var carrier = pick(/\b(UPS|FedEx|USPS|DHL|Canada Post|Purolator|UniUni|Intelcom|Canpar|GLS|Royal Mail|Australia Post|OnTrac)\b/i);
+    var region = pick(/\b([a-z]{2})\.store\.bambulab\.com/i);
+    var store = region ? "Bambu Lab " + region.toUpperCase() + " store" : /bambu/i.test(text) || /\(\d{5}\)\s*\//.test(text) ? "Bambu Lab store" : /amazon/i.test(text) ? "Amazon" : "";
+    return {
+      orderNo: orderNo, store: store, placedAt: dated ? dateIn(dated) : dateIn(text),
+      status: tracking || /\b(has shipped|have shipped|was shipped|shipped on|on its way|on the way|out for delivery)\b/i.test(text) ? "shipped" : "ordered",
+      carrier: carrier, tracking: tracking, total: total, items: out,
+      notes: "Entered from pasted order text." + (spread ? " Prices are adjusted so the items add up to the order total, including tax and shipping." : ""),
+      mismatch: off || guessed || out.some(function (it) { return it.kind === "filament" && (!it.colorName || !it.unitPrice); })
+    };
+  }
   /* invoice-parser:end */
 
   var pdfReady = null;
@@ -1699,34 +1886,79 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
       var content = await (await doc.getPage(n)).getTextContent();
       pages.push(content.items.map(function (it) { return { str: it.str, x: it.transform[4], y: it.transform[5], font: it.fontName }; }));
     }
-    return parseInvoice(pages);
+    var draft = parseInvoice(pages);
+    return draft && draft.items.length ? draft : parseOrderText(pagesToText(pages), knownProducts());
   }
-  $("#import-invoice").addEventListener("click", function () { $("#invoice-file").value = ""; $("#invoice-file").click(); });
-  $("#invoice-file").addEventListener("change", async function (ev) {
-    var file = ev.target.files && ev.target.files[0];
-    if (!file) return;
-    var btn = $("#import-invoice");
-    btn.disabled = true; btn.textContent = "Reading invoice…";
-    var draft = null, failed = false;
-    try { draft = await readInvoice(file); } catch (e) { failed = true; }
-    btn.disabled = false; btn.textContent = "Add from invoice";
-    if (failed || !draft || !draft.items.length) {
-      toast(failed ? "That file could not be read. Choose the invoice PDF from the Bambu Lab store." : "No order items were found in that PDF. You can still add the order by hand.", true);
-      return;
-    }
+  function knownProducts() {
+    var materials = [], colors = [], extras = [];
+    document.querySelectorAll("#materials option").forEach(function (o) { materials.push(o.value); });
+    Object.keys(PHOTOS).forEach(function (k) {
+      var p = k.split("|");
+      if (p[0] === "other") { extras.push(p[1]); return; }
+      var name = materials.filter(function (m) { return m.toLowerCase() === p[0]; })[0];
+      if (!name) { name = p[0].replace(/^[a-z0-9]+/, function (w) { return w.toUpperCase(); }).replace(/ ([a-z])/g, function (m, c) { return " " + c.toUpperCase(); }); materials.push(name); }
+      colors.push({ material: name, color: p[1], code: PHOTOS[k] });
+    });
+    return { materials: materials, colors: colors, extras: extras };
+  }
+  /* Open the order form on what was read: on the order it belongs to when that is already listed, else as a new one. */
+  function useDraft(draft, source) {
+    if (!draft.placedAt) draft.placedAt = today();
     var spools = draft.items.reduce(function (a, it) { return a + (it.kind === "filament" ? it.qty : 0); }, 0);
-    var read = "Read from " + file.name + ": " + plural(draft.items.length, "line") + ", " + plural(spools, "spool") + ". ";
-    var caution = draft.mismatch ? " Some prices or quantities may be off, so check them against the invoice." : "";
+    var read = "Read from " + source + ": " + plural(draft.items.length, "line") + ", " + plural(spools, "spool") + ". ";
+    var caution = draft.mismatch ? " Some prices, quantities or colors may be off, so check them against the order." : "";
     var match = findOrderMatch(draft);
     if (match) {
       var which = match.by === "number" ? "Order " + draft.orderNo + " is already in your list."
         : "This looks like the order you entered for " + (niceDate(match.order.placedAt) || "an earlier date") + " (" + money(orderTotal(match.order)) + ").";
-      draft.importNote = read + which + " Saving updates that order from the invoice, so nothing is added twice." + caution;
+      draft.importNote = read + which + " Saving updates that order, so nothing is added twice." + caution;
       openOrder(match.order, draft);
       return;
     }
     draft.importNote = read + "Check the details, then save." + caution;
     openOrder(null, draft);
+  }
+  function importMsg(msg) { $("#im-msg").textContent = msg || ""; }
+  async function importPdf(file) {
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { importMsg("That is not a PDF. Paste the order text instead, or choose the invoice PDF."); return; }
+    var btn = $("#im-pdf");
+    btn.disabled = true; btn.textContent = "Reading PDF…"; importMsg("");
+    var draft = null, failed = false;
+    try { draft = await readInvoice(file); } catch (e) { failed = true; }
+    btn.disabled = false; btn.textContent = "Choose a PDF";
+    if (failed || !draft || !draft.items.length) {
+      importMsg(failed ? "That file could not be read. Choose the invoice PDF, or paste the order text." : "No filament or order items were found in that PDF. Try pasting the order text, or add the order by hand.");
+      return;
+    }
+    $("#dlg-import").close();
+    useDraft(draft, file.name);
+  }
+  $("#import-invoice").addEventListener("click", function () {
+    $("#im-text").value = ""; importMsg("");
+    $("#dlg-import").showModal(); $("#im-text").focus();
+  });
+  $("#im-pdf").addEventListener("click", function () { $("#invoice-file").value = ""; $("#invoice-file").click(); });
+  $("#invoice-file").addEventListener("change", function (ev) { importPdf(ev.target.files && ev.target.files[0]); });
+  $("#im-text").addEventListener("input", function () { importMsg(""); });
+  $("#im-text").addEventListener("paste", function (ev) {          // a PDF copied as a file can be pasted too
+    var files = ev.clipboardData && ev.clipboardData.files;
+    if (files && files.length && !ev.clipboardData.getData("text")) { ev.preventDefault(); importPdf(files[0]); }
+  });
+  $("#dlg-import").addEventListener("dragover", function (ev) { ev.preventDefault(); });
+  $("#dlg-import").addEventListener("drop", function (ev) {
+    var files = ev.dataTransfer && ev.dataTransfer.files;
+    if (files && files.length) { ev.preventDefault(); importPdf(files[0]); }
+  });
+  $("#form-import").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var text = str($("#im-text").value);
+    if (!text) { importMsg("Paste the order text first, or choose a PDF."); $("#im-text").focus(); return; }
+    var draft = null;
+    try { draft = parseOrderText(text, knownProducts()); } catch (e) { draft = null; }
+    if (!draft || !draft.items.length) { importMsg("No filament was found in that text. Include the lines that name each item, such as “PLA Basic, Jade White, 1 kg”."); return; }
+    $("#dlg-import").close();
+    useDraft(draft, "the pasted text");
   });
 
   /* ---------- examples ---------- */
